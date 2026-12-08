@@ -1,15 +1,30 @@
-Template/
+ContextAwareRiskEvaluation/
 ├── Dashboard
 │   ├── Pages
 │   │   └── .gitkeep
-│   └── app.py
+│   ├── App.js
+│   ├── Index.html
+│   ├── package.json
+│   └── Styles.css
 ├── Data
 │   ├── Maps
 │   │   └── .gitkeep
 │   ├── Processed
 │   │   └── .gitkeep
 │   └── Raw
-│       └── .gitkeep
+│       ├── CAD
+│       │   └── data.zip
+│       ├── Civil-Comments
+│       │   ├── test-00000-of-00001.parquet
+│       │   ├── train-00000-of-00002.parquet
+│       │   ├── train-00001-of-00002.parquet
+│       │   └── validation-00000-of-00001.parquet
+│       ├── HateCheck
+│       │   └── test.csv
+│       ├── Measuring-Hate-Speech
+│       │   └── measuring-hate-speech.parquet
+│       ├── .gitkeep
+│       └── Download-Manifest.json
 ├── Models
 │   └── .gitkeep
 ├── Notebooks
@@ -19,7 +34,23 @@ Template/
 │   ├── Evaluation.ipynb
 │   ├── Modeling.ipynb
 │   └── Pre-Processing.ipynb
+├── Packages
+│   ├── JavaScript
+│   │   ├── Index.js
+│   │   ├── Index.test.js
+│   │   └── package.json
+│   └── Python
+│       ├── CARE
+│       │   ├── __init__.py
+│       │   ├── Calibration.py
+│       │   ├── Inference.py
+│       │   └── Model.py
+│       └── pyproject.toml
 ├── Scripts
+│   ├── Download-Data.py
+│   ├── Evaluate-CARE.py
+│   ├── Prepare-Data.py
+│   ├── Train-CARE.py
 │   └── tree.py
 ├── Skills
 │   ├── Design
@@ -28,7 +59,13 @@ Template/
 │   │   └── SKILL.md
 │   └── Syntax
 │       └── SKILL.md
+├── Tests
+│   ├── test_evaluation.py
+│   └── test_model.py
 ├── .gitignore
+├── LICENSE
+├── Model-Card.md
+├── Plan.md
 ├── README.md
 ├── requirements.txt
 └── tree.txt

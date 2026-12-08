@@ -43,7 +43,7 @@ status: "ready-for-implementation"
 | **Base model** | `answerdotai/ModernBERT-base` (149M), multi-head |
 | **Paradigm** | Jev-style *typed decision heads* → calibrated probabilities, one forward pass |
 | **Teacher signal (stretch)** | `ibm-granite/granite-guardian-hap-125m` + fine-tuned DeBERTa-v3 (ensemble distillation) |
-| **Primary data** | Civil Comments (CC0-1.0) + Measuring Hate Speech (CC-BY-4.0) + ToxiGen (CDLA-Permissive-2.0) + CAD (CC-BY-4.0); DynaHate and SynBullying held pending rights clearance |
+| **Primary data** | Civil Comments (CC0-1.0) + Measuring Hate Speech (CC-BY-4.0) + CAD (CC-BY-4.0); ToxiGen requires approved access; DynaHate and SynBullying are held pending rights clearance |
 | **Functional tests** | `HateCheck`, held out and never used for training |
 | **Deployment** | ONNX int8 → `Transformers.js v4` + WebGPU, static Hugging Face Space |
 | **Package** | Python and npm packages over the same ONNX artifact; registry identifiers are lowercase where required |
@@ -240,7 +240,7 @@ all required attribution and license notices.
 |---|---|---|---|
 | [`google/civil_comments`](https://huggingface.co/datasets/google/civil_comments) | ~2M comments, 7 annotator-averaged labels | **CC0-1.0** | Primary supervised signal (HARM, CAT, SEV) |
 | [`ucberkeley-dlab/measuring-hate-speech`](https://huggingface.co/datasets/ucberkeley-dlab/measuring-hate-speech) | ~39k comments, 136k annotation rows | **CC-BY-4.0** | Fine-grained categories and **fairness slices** |
-| [`ToxiGen`](https://github.com/microsoft/TOXIGEN) | 274k machine-generated examples | **CDLA-Permissive-2.0 for data; MIT for code** | Implicit-hate robustness |
+| [`ToxiGen`](https://github.com/microsoft/TOXIGEN) | 274k machine-generated examples | **CDLA-Permissive-2.0 for data; MIT for code** | Requires approved access through the dataset form before use |
 | [`DynaHate`](https://huggingface.co/datasets/aps/dynahate) | ~40k dynamically generated | **Not stated in the upstream dataset card** | Hold out until redistribution and training rights are verified |
 | [`SynBullying`](https://huggingface.co/datasets/arrkaa-NLP/SynBullying) | 14,221 utterances across 55 conversations | **CC-BY-NC-4.0 plus gated non-commercial terms** | Exclude from core training unless written permission covers model training and distribution |
 | [`HateCheck`](https://huggingface.co/datasets/Paul/hatecheck) | 3,728 functional test cases | **CC-BY-4.0** | **Held out, never used for training** |
@@ -265,6 +265,11 @@ Every source maps into this record:
   "Severity": int,               # 0–3, derived or annotated
   "Targeted": float,             # [0,1]
   "Source": str,                 # provenance for slice analysis
+  "Escalation": float | None,    # weak CAD sequential label
+  "EscalationMask": bool,
+  "GroupId": str,
+  "CommentId": str | None,
+  "TargetGroups": list[str],
 }
 ```
 
@@ -272,9 +277,10 @@ Every source maps into this record:
 
 - **civil_comments**: `Harm = max(toxicity, severe_toxicity, threat, identity_attack)`; severity
   derived from `severe_toxicity` and `threat` thresholds.
-- **measuring-hate-speech**: map its `hate_speech_score` and target attributes; use its
-  annotator-demographic fields for **fairness evaluation**, not training.
-- **ToxiGen**: binary harm + category heuristics from its metadata.
+- **measuring-hate-speech**: aggregate annotation rows by `comment_id`; map its
+  `hate_speech_score` and seven target dimensions. Its downloaded Parquet does not include
+  `target_politics`. Preserve annotator-demographic fields for **fairness evaluation**, not training.
+- **ToxiGen**: map source labels only after data access is approved.
 - **DynaHate**: map only if written license terms are verified.
 - **CAD**: use conversation context and labels for the ESC head; preserve attribution. CAD does
   not provide an explicit escalation label, so any target derived from sequential labels is weak
@@ -291,15 +297,18 @@ Order matters - do it exactly like this:
    - Lowercase **only for dedup key**, not for model input (ModernBERT handles case)
    - Leetspeak/obfuscation canonicalization for the *augmentation* track only (see 4.6) - do
      **not** destroy signal in the main training set
-3. **Deduplicate** - MinHash near-dup removal at Jaccard 0.9. Critical because civil_comments and
-   measuring-hate-speech overlap.
+3. **Deduplicate** - Use MinHash over 5-character shingles from the lowercase dedup key, retrieve
+   candidates at 0.85, then verify exact Jaccard similarity and remove near-duplicates at 0.9 or
+   above. Critical because civil_comments and measuring-hate-speech overlap.
 4. **Split** - stratified by (`Source`, `HarmBin`, `Category`) at **80/10/10** train/val/test.
    **Leakage control:** dedup *before* splitting, and split CAD by available conversation or thread
    identifiers so related context does not appear in both train and test.
-5. **Tokenize** - ModernBERT tokenizer, `max_length=256` for single message, `512` for
-   context-aware samples. Precompute and cache to `datasets` arrow files.
-6. **Class balance check** - print per-head positive rate; if HARM positive rate < 8%, document it
-   and use focal loss (already planned).
+5. **Persist and tokenize** - write normalized text, labels, and context to compressed Arrow files.
+   Tokenize per training/inference batch: 256 tokens for the four message heads and 512 for the
+   context head. This avoids storing five duplicated token sequences for every record.
+6. **Class balance and coverage** - print per-head positive rate and label coverage. The approved
+   sources supervise Harassment, Threat, IdentityAttack, and Sexual; Doxxing, SelfHarm, and
+   Cyberstalking have no training labels and must be reported as unavailable, not scored.
 
 ### 4.5 Splits & leakage control
 
@@ -308,7 +317,8 @@ Order matters - do it exactly like this:
 - **Adversarial test set**: build a small (~500) obfuscation set in Notebook 1 by applying
   homoglyph / spacing / leetspeak transforms to test-set positives. Measures robustness - a slide
   judges love.
-- **Fairness slices**: from measuring-hate-speech, report per-target-group metrics in Notebook 3.
+- **Fairness slices**: report target-group and annotator-demographic metrics from
+  measuring-hate-speech in Notebook 3.
 
 ### 4.6 Synthetic augmentation (optional, time-boxed)
 
@@ -390,12 +400,12 @@ The submission requires exactly three notebooks. Here is the exact contract for 
 **Cells:**
 
 1. Setup (install pinned versions, seed everything, mount Kaggle datasets)
-2. Load approved sources (Civil Comments, Measuring Hate Speech, ToxiGen, and CAD), then print
-   schema and counts
+2. Load approved sources (Civil Comments, Measuring Hate Speech, and CAD), then print schemas and
+   counts. Add ToxiGen only after access approval.
 3. Normalization + dedup (MinHash)
 4. Label mapping to unified schema (one cell per source, with assertions)
 5. Stratified split + leakage check (print overlap between splits)
-6. Tokenization + caching
+6. Save text/label/context Arrow files; tokenize per batch during modeling and inference
 7. Adversarial test set construction (obfuscation transforms)
 8. Save `Train.arrow`, `Val.arrow`, `Test.arrow`, `HateCheck.arrow`, and `Adv-Test.arrow` under
    `Data/Processed/`. Save `Label-Schema.json` under `Data/Maps/`.
@@ -784,6 +794,7 @@ framework-required methods such as `forward`, also retain their mandated spellin
 ### D. Decisions and deferred items
 
 - Use CAD as the context source under CC-BY-4.0, with attribution and source-version details.
+- ToxiGen data access requires its official request form; do not download it before authorization.
 - Exclude SynBullying from core training unless written permission covers model training and
   distribution, and its gated model-provider terms are reviewed.
 - Hold DynaHate until the rights holder confirms training and redistribution terms.

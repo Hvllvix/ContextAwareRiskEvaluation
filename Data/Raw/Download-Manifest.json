@@ -1,0 +1,83 @@
+{
+  "Project": "CARE: Context-Aware Risk Evaluation",
+  "DownloadedAt": "2026-12-08T21:55:32.592717+00:00",
+  "Assets": [
+    {
+      "Dataset": "Civil Comments",
+      "License": "CC0-1.0",
+      "Citation": "https://huggingface.co/datasets/google/civil_comments",
+      "Path": "Civil-Comments/train-00000-of-00002.parquet",
+      "URL": "https://huggingface.co/datasets/google/civil_comments/resolve/main/data/train-00000-of-00002.parquet",
+      "Bytes": 193527147,
+      "HashAlgorithm": "sha256",
+      "Hash": "c20f01c3aecbdd942886cacb0ee67e995df33bc712a622fde75927ed3d6ccefe",
+      "HeldOut": false
+    },
+    {
+      "Dataset": "Civil Comments",
+      "License": "CC0-1.0",
+      "Citation": "https://huggingface.co/datasets/google/civil_comments",
+      "Path": "Civil-Comments/train-00001-of-00002.parquet",
+      "URL": "https://huggingface.co/datasets/google/civil_comments/resolve/main/data/train-00001-of-00002.parquet",
+      "Bytes": 186778090,
+      "HashAlgorithm": "sha256",
+      "Hash": "a76af69d7b24758bc38b196bc422d4767935c1dd7d3c1465554649c546d99ccb",
+      "HeldOut": false
+    },
+    {
+      "Dataset": "Civil Comments",
+      "License": "CC0-1.0",
+      "Citation": "https://huggingface.co/datasets/google/civil_comments",
+      "Path": "Civil-Comments/validation-00000-of-00001.parquet",
+      "URL": "https://huggingface.co/datasets/google/civil_comments/resolve/main/data/validation-00000-of-00001.parquet",
+      "Bytes": 20955569,
+      "HashAlgorithm": "sha256",
+      "Hash": "2e0eb65474e7e1290df8689fc93eea783160c898c09ae15382c0a9662367bd03",
+      "HeldOut": false
+    },
+    {
+      "Dataset": "Civil Comments",
+      "License": "CC0-1.0",
+      "Citation": "https://huggingface.co/datasets/google/civil_comments",
+      "Path": "Civil-Comments/test-00000-of-00001.parquet",
+      "URL": "https://huggingface.co/datasets/google/civil_comments/resolve/main/data/test-00000-of-00001.parquet",
+      "Bytes": 20800265,
+      "HashAlgorithm": "sha256",
+      "Hash": "410f803ff161e7c4ba005db7de5b444cac413f4861bf056b0fd69d670d75aa08",
+      "HeldOut": false
+    },
+    {
+      "Dataset": "Measuring Hate Speech",
+      "License": "CC-BY-4.0",
+      "Citation": "https://huggingface.co/datasets/ucberkeley-dlab/measuring-hate-speech",
+      "Path": "Measuring-Hate-Speech/measuring-hate-speech.parquet",
+      "URL": "https://huggingface.co/datasets/ucberkeley-dlab/measuring-hate-speech/resolve/main/measuring-hate-speech.parquet",
+      "Bytes": 14123673,
+      "HashAlgorithm": "sha256",
+      "Hash": "6819525ce61bc24344df9fc3f7bf48270b31038273cc27c67fc225b51433b0e1",
+      "HeldOut": false
+    },
+    {
+      "Dataset": "CAD",
+      "License": "CC-BY-4.0",
+      "Citation": "https://doi.org/10.5281/zenodo.4881008",
+      "Path": "CAD/data.zip",
+      "URL": "https://zenodo.org/api/records/4881008/files/data.zip/content",
+      "Bytes": 9941773,
+      "HashAlgorithm": "md5",
+      "Hash": "63091d7a48bac5666e818fefed1f6575",
+      "HeldOut": false
+    },
+    {
+      "Dataset": "HateCheck",
+      "License": "CC-BY-4.0",
+      "Citation": "https://huggingface.co/datasets/Paul/hatecheck",
+      "Path": "HateCheck/test.csv",
+      "URL": "https://huggingface.co/datasets/Paul/hatecheck/resolve/main/test.csv",
+      "Bytes": 652140,
+      "HashAlgorithm": "git-sha1",
+      "Hash": "3765025e4ead89ecbb56bd7e80a5da351346c5d1",
+      "HeldOut": true
+    }
+  ]
+}

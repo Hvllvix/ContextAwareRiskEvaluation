@@ -218,3 +218,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# CARE datasets and model artifacts
+Data/Raw/*
+!Data/Raw/.gitkeep
+!Data/Raw/Download-Manifest.json
+Data/Processed/*
+!Data/Processed/.gitkeep
+Models/Checkpoints/*
+!Models/Checkpoints/.gitkeep
+Figures/*
+!Figures/.gitkeep

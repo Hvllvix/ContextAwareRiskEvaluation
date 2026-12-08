@@ -1,0 +1,20 @@
+{
+  "name": "care-risk",
+  "version": "0.1.0",
+  "description": "Browser and Node.js inference for CARE ONNX models",
+  "type": "module",
+  "main": "./Index.js",
+  "exports": {
+    ".": "./Index.js"
+  },
+  "files": [
+    "Index.js"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "onnxruntime-web": "^1.31.1"
+  }
+}

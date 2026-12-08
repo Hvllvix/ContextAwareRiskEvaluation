@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="CARE is a privacy-preserving, context-aware risk evaluation demo."
+    />
+    <title>CARE — Context-Aware Risk Evaluation</title>
+    <link rel="stylesheet" href="/Styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="CARE home">
+        <span class="brand-mark">C</span>
+        <span>CARE</span>
+      </a>
+      <nav aria-label="Project links">
+        <a href="https://github.com/Hvllvix/ContextAwareRiskEvaluation">GitHub</a>
+        <a href="https://github.com/Hvllvix/ContextAwareRiskEvaluation/blob/main/Model-Card.md">
+          Model card
+        </a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro">
+        <p class="eyebrow">On-device conversation safety research</p>
+        <h1>Context matters.<br /><span>Evaluate risk responsibly.</span></h1>
+        <p class="intro-copy">
+          CARE structures message-level risk signals to support human review. It does not classify
+          people, and it must not be used to automatically punish or ban anyone.
+        </p>
+      </section>
+
+      <section class="model-bar" aria-label="Model setup">
+        <label for="model-repository">Public model repository</label>
+        <div class="model-controls">
+          <input
+            id="model-repository"
+            type="text"
+            placeholder="owner/CARE-Model-v1-int8"
+            autocomplete="off"
+          />
+          <button id="load-model" class="button button-secondary" type="button">Load model</button>
+        </div>
+        <p id="model-status" class="status" role="status">
+          No trained model repository is configured. Training and export are required before
+          scoring can run.
+        </p>
+        <progress id="model-progress" max="100" hidden></progress>
+      </section>
+
+      <section class="workspace" aria-label="Message risk evaluation">
+        <div class="panel input-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Message</p>
+              <h2>Evaluate text</h2>
+            </div>
+            <span id="runtime-badge" class="runtime-badge">Model not loaded</span>
+          </div>
+          <label class="sr-only" for="message-input">Message to evaluate</label>
+          <textarea
+            id="message-input"
+            maxlength="10000"
+            placeholder="Enter a message to evaluate. Text stays in this browser."
+          ></textarea>
+          <label class="context-toggle" for="context-input">
+            <input id="use-context" type="checkbox" />
+            Include prior conversation turns
+          </label>
+          <label class="sr-only" for="context-input">Prior conversation turns</label>
+          <textarea
+            id="context-input"
+            class="context-input"
+            placeholder="One prior turn per line"
+            disabled
+          ></textarea>
+          <button id="score-message" class="button button-primary" type="button" disabled>
+            Evaluate message
+          </button>
+        </div>
+
+        <section class="panel results-panel" aria-live="polite">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Structured output</p>
+              <h2>Risk signals</h2>
+            </div>
+            <span id="latency" class="latency">— ms</span>
+          </div>
+          <div class="primary-score">
+            <div>
+              <span class="metric-label">Harm probability</span>
+              <strong id="harm-score">—</strong>
+            </div>
+            <div class="meter" aria-hidden="true"><span id="harm-meter"></span></div>
+          </div>
+          <div class="metric-row">
+            <span>Targeted</span><strong id="target-score">—</strong>
+          </div>
+          <div class="metric-row">
+            <span>Severity</span><strong id="severity-score">—</strong>
+          </div>
+          <div class="metric-row">
+            <span>Conversation escalation</span><strong id="escalation-score">—</strong>
+          </div>
+          <h3>Categories</h3>
+          <ul id="category-list" class="category-list"></ul>
+          <p id="result-note" class="result-note">
+            Probabilities are not decisions. A human moderator must review context before acting.
+          </p>
+        </section>
+      </section>
+
+      <section class="panel conversation-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Conversation mode</p>
+            <h2>Review a thread</h2>
+          </div>
+        </div>
+        <label class="sr-only" for="thread-input">Conversation turns</label>
+        <textarea
+          id="thread-input"
+          placeholder="Paste one turn per line"
+        ></textarea>
+        <button id="score-thread" class="button button-secondary" type="button" disabled>
+          Evaluate thread
+        </button>
+        <div id="thread-results" class="thread-results" aria-live="polite"></div>
+      </section>
+
+      <p class="privacy-note">
+        <span aria-hidden="true">●</span>
+        Inference runs in your browser. CARE sends no message text to a server and collects no
+        telemetry. Loading a model fetches public model files from the repository you specify.
+      </p>
+    </main>
+    <script type="module" src="/App.js"></script>
+  </body>
+</html>

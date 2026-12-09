@@ -1,0 +1,29 @@
+{
+  "ModelVersion": "CARE-Model-v2.0-char-gru-fp32",
+  "Architecture": "CharacterNgramBiGRU",
+  "WordVocabularySize": 32768,
+  "CharacterVocabularySize": 65536,
+  "CharacterNgramLimit": 16,
+  "Categories": [
+    "Harassment",
+    "Threat",
+    "IdentityAttack",
+    "Sexual",
+    "Doxxing",
+    "SelfHarm",
+    "Cyberstalking"
+  ],
+  "SupportedCategories": [
+    "Harassment",
+    "Threat",
+    "IdentityAttack",
+    "Sexual"
+  ],
+  "MaxMessageLength": 128,
+  "MaxContextLength": 256,
+  "EscalationSupervision": "weak CAD thread-order labels",
+  "DefaultThresholds": {
+    "Review": 0.5,
+    "AutoBlock": null
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "Temperatures": {
+    "Harm": 0.725,
+    "Categories": 0.7,
+    "Severity": 0.925,
+    "Targeted": 0.925,
+    "Escalation": 1.7000000000000002
+  }
+}

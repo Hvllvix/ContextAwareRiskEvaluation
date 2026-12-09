@@ -226,7 +226,6 @@ Data/Raw/*
 !Data/Raw/Download-Manifest.json
 Data/Processed/*
 !Data/Processed/.gitkeep
-Models/Checkpoints/*
 !Models/Checkpoints/.gitkeep
 Figures/*
 !Figures/.gitkeep

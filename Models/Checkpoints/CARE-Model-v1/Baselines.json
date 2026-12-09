@@ -1,0 +1,5 @@
+{
+  "Status": "not_run",
+  "Detail": "This training recipe does not download external pretrained models.",
+  "Models": []
+}

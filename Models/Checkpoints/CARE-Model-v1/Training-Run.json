@@ -1,0 +1,10 @@
+{
+  "RequestedEpochs": 3,
+  "MaxTrainRowsPerEpoch": 100000,
+  "MaxValidationRows": 20000,
+  "RowsProcessed": 281757,
+  "OptimizerSteps": 4404,
+  "ElapsedSeconds": 1039.4,
+  "MaxTrainingMinutes": 420.0,
+  "BestValidationMacroAUC": 0.8186181389293739
+}

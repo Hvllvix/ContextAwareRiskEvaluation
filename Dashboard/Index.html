@@ -30,24 +30,22 @@
         <h1>Context matters.<br /><span>Evaluate risk responsibly.</span></h1>
         <p class="intro-copy">
           CARE structures message-level risk signals to support human review. It does not classify
-          people, and it must not be used to automatically punish or ban anyone.
+          people, and it must not be used to automatically punish or ban anyone. This checkpoint
+          is a capped pilot; treat its scores as experimental.
         </p>
       </section>
 
       <section class="model-bar" aria-label="Model setup">
-        <label for="model-repository">Public model repository</label>
+        <p class="model-label">Local model checkpoint</p>
         <div class="model-controls">
-          <input
-            id="model-repository"
-            type="text"
-            placeholder="owner/CARE-Model-v1-int8"
-            autocomplete="off"
-          />
-          <button id="load-model" class="button button-secondary" type="button">Load model</button>
+          <code>Models/Checkpoints/CARE-Model-v1</code>
+          <button id="load-model" class="button button-secondary" type="button">
+            Load local model
+          </button>
         </div>
         <p id="model-status" class="status" role="status">
-          No trained model repository is configured. Training and export are required before
-          scoring can run.
+          Load the checkpoint from this checkout. Only model files are served locally; message
+          text is evaluated in your browser.
         </p>
         <progress id="model-progress" max="100" hidden></progress>
       </section>
@@ -136,7 +134,7 @@
       <p class="privacy-note">
         <span aria-hidden="true">●</span>
         Inference runs in your browser. CARE sends no message text to a server and collects no
-        telemetry. Loading a model fetches public model files from the repository you specify.
+        telemetry. The checkpoint is served from this local checkout.
       </p>
     </main>
     <script type="module" src="/App.js"></script>

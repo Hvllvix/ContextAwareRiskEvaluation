@@ -195,10 +195,13 @@ def MacroAUC(outputs, labels):
         else:
             pairs = [(predictions.reshape(-1), targets.reshape(-1))]
         for prediction, target in pairs:
-            mask = np.isfinite(target)
-            if mask.sum() < 2 or np.unique(target[mask]).size < 2:
+            mask = np.isfinite(target) & np.isfinite(prediction)
+            if mask.sum() < 2:
                 continue
-            scores.append(float(roc_auc_score(target[mask], prediction[mask])))
+            binary_targets = (target[mask] >= 0.5).astype(np.int8)
+            if np.unique(binary_targets).size < 2:
+                continue
+            scores.append(float(roc_auc_score(binary_targets, prediction[mask])))
     if not scores:
         raise ValueError("validation data has no binary task with both label classes")
     return float(np.mean(scores))

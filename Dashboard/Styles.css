@@ -115,9 +115,9 @@ h1 span {
   padding: 1.25rem;
 }
 
-.model-bar label {
+.model-label {
   display: block;
-  margin-bottom: 0.6rem;
+  margin: 0 0 0.6rem;
   color: #c1ccd4;
   font-size: 0.84rem;
   font-weight: 650;
@@ -125,7 +125,23 @@ h1 span {
 
 .model-controls {
   display: flex;
+  align-items: center;
   gap: 0.65rem;
+}
+
+.model-controls code {
+  display: flex;
+  min-width: 0;
+  min-height: 42px;
+  flex: 1;
+  align-items: center;
+  padding: 0 0.8rem;
+  overflow-wrap: anywhere;
+  border: 1px solid #344250;
+  border-radius: 9px;
+  background: #0d141c;
+  color: #a7b3bf;
+  font-size: 0.84rem;
 }
 
 input,
@@ -401,6 +417,11 @@ h3 {
 
   .model-controls {
     flex-direction: column;
+  }
+
+  .model-controls code,
+  .model-controls button {
+    width: 100%;
   }
 
   .topbar {

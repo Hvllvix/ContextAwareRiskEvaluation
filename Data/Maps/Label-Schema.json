@@ -1,0 +1,106 @@
+{
+  "Project": "CARE: Context-Aware Risk Evaluation",
+  "CategoryOrder": [
+    "Harassment",
+    "Threat",
+    "IdentityAttack",
+    "Sexual",
+    "Doxxing",
+    "SelfHarm",
+    "Cyberstalking"
+  ],
+  "SupportedCategories": [
+    "Harassment",
+    "Threat",
+    "IdentityAttack",
+    "Sexual"
+  ],
+  "CategoriesWithoutTrainingLabels": [
+    "Doxxing",
+    "SelfHarm",
+    "Cyberstalking"
+  ],
+  "RecordFields": {
+    "Text": "NFKC-normalized text with zero-width characters removed; original casing retained.",
+    "Context": "Up to three earlier messages from the same CAD thread; empty for other sources.",
+    "Harm": "Soft or binary source-derived target in [0, 1].",
+    "Categories": "Seven ordered category targets; null means that source did not label the category.",
+    "Severity": "Ordinal 0-3 where available; null for CAD and HateCheck.",
+    "Targeted": "Source-derived targetedness target; null where unavailable.",
+    "Escalation": "Weak CAD label: current harm exceeds all available prior CAD turns.",
+    "EscalationMask": "False when no prior CAD turn is available or the source does not label escalation.",
+    "TargetGroups": "Source-reported target identity/group labels; not model inputs."
+  },
+  "SourceMappings": {
+    "Civil Comments": {
+      "Harm": "max(toxicity, severe_toxicity, threat, identity_attack)",
+      "Categories": {
+        "Harassment": "max(obscene, insult)",
+        "Threat": "threat",
+        "IdentityAttack": "identity_attack",
+        "Sexual": "sexual_explicit",
+        "Doxxing": null,
+        "SelfHarm": null,
+        "Cyberstalking": null
+      },
+      "Severity": "3 if threat or severe_toxicity >= 0.5; 2 if either >= 0.25; 1 if Harm >= 0.5; otherwise 0.",
+      "Targeted": "max(threat, identity_attack), a proxy because this source has no dedicated target label."
+    },
+    "Measuring Hate Speech": {
+      "Harm": "sigmoid(hate_speech_score - 0.5); the source card identifies scores above 0.5 as approximately hateful.",
+      "Categories": {
+        "Harassment": "mean(max(insult, humiliate) / 4)",
+        "Threat": "mean(max(violence, genocide) / 4)",
+        "IdentityAttack": "mean(hatespeech / 2)",
+        "Sexual": null,
+        "Doxxing": null,
+        "SelfHarm": null,
+        "Cyberstalking": null
+      },
+      "Severity": "round(3 * mean(max(insult, humiliate, dehumanize, violence, genocide)) / 4).",
+      "Targeted": "Mean annotator target-group flag across seven identity dimensions present in the downloaded parquet schema.",
+      "Aggregation": "Annotations are aggregated by comment_id. Annotator-level labels and demographics are preserved in MHS-Fairness.arrow and are not training features."
+    },
+    "CAD": {
+      "Harm": "1 for IdentityDirectedAbuse, AffiliationDirectedAbuse, PersonDirectedAbuse, or Slur; otherwise 0 for known primary labels.",
+      "Categories": {
+        "Harassment": "1 for AffiliationDirectedAbuse or PersonDirectedAbuse; otherwise 0 for known primary labels.",
+        "Threat": null,
+        "IdentityAttack": "1 for IdentityDirectedAbuse or Slur; otherwise 0 for known primary labels.",
+        "Sexual": null,
+        "Doxxing": null,
+        "SelfHarm": null,
+        "Cyberstalking": null
+      },
+      "Severity": null,
+      "Targeted": "annotation_Target where present; neutral and counterspeech examples are 0; otherwise null.",
+      "Escalation": "Weak label: current binary harm exceeds every available preceding CAD message in the same thread."
+    },
+    "HateCheck": {
+      "Role": "Held-out functional evaluation only; never included in training or validation.",
+      "Harm": "1 for label_gold=hateful and 0 for label_gold=non-hateful."
+    }
+  },
+  "Deduplication": {
+    "Key": "NFKC-normalized, zero-width-stripped, lowercased text.",
+    "Shingles": 5,
+    "CandidateThreshold": 0.85,
+    "ExactJaccardThreshold": 0.9,
+    "MinHashPermutations": 128,
+    "SQLiteBacked": true
+  },
+  "SplitPolicy": {
+    "Ratios": {
+      "Train": 0.8,
+      "Val": 0.1,
+      "Test": 0.1
+    },
+    "Strata": [
+      "Source",
+      "HarmBin",
+      "PrimaryCategory"
+    ],
+    "CADLeakageControl": "All records sharing info_thread.id are assigned to one split.",
+    "HateCheck": "Held out and never used for training."
+  }
+}

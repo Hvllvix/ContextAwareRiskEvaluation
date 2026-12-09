@@ -3,9 +3,8 @@
 CARE means **Context-Aware Risk Evaluation**. This guide shows the files currently in the
 repository and describes their purpose in plain language.
 
-> **Worktree note:** Git currently marks `Dashboard/app.py` as deleted. It is not included in the
-> active tree below. The existing `tree.txt` is an earlier snapshot and may not match the current
-> file names. `Scripts/Tree.py` can regenerate that snapshot.
+> `tree.txt` is an earlier snapshot and may not match the current file names. `Scripts/Tree.py` can
+> regenerate that snapshot.
 
 ## Repository tree
 
@@ -17,7 +16,8 @@ ContextAwareRiskEvaluation/
 │   ├── Pages/
 │   │   └── .gitkeep                   Keeps the empty pages folder in Git
 │   ├── Styles.css                     Layout, colors, and responsive styling
-│   └── package.json                   Demo dependencies and Vite commands
+│   ├── package.json                   Demo dependencies and Vite commands
+│   └── vite.config.js                 Serves the local checkpoint and ONNX Runtime assets
 ├── Data/                              Downloaded data and generated data outputs
 │   ├── Maps/                          Label definitions and mappings
 │   │   └── .gitkeep                   Keeps the empty maps folder in Git
@@ -86,9 +86,10 @@ ContextAwareRiskEvaluation/
 └── Workflow.md                       This repository map and workflow guide
 ```
 
-Raw dataset files are local inputs and are ignored by Git. The `Data/Processed`, `Data/Maps`, and
-`Models` folders currently contain only their `.gitkeep` placeholders; preprocessing outputs and
-trained model artifacts have not been generated in this worktree.
+Raw and processed datasets, model weights, and evaluation outputs are local artifacts and are
+ignored by Git. This worktree currently has restored processed data, a pilot checkpoint, and
+evaluation outputs; these are not part of a clean clone and must be generated or restored separately.
+The checkpoint is a capped pilot, not a release model.
 
 ## How the pieces fit together
 
@@ -104,9 +105,10 @@ trained model artifacts have not been generated in this worktree.
 4. **Evaluate:** run `python Scripts\Evaluate-CARE.py` after model artifacts exist. It writes metrics,
    error summaries, and figures. Without trained weights, it records that evaluation was not run
    instead of inventing results.
-5. **Use the model:** the Python and JavaScript packages provide inference APIs. The dashboard uses
-   the JavaScript package to run an available ONNX model in the browser. No trained model repository
-   is configured yet.
+5. **Demonstrate the model:** the Python and JavaScript packages provide inference APIs. The
+   dashboard uses the JavaScript package to run the local ONNX checkpoint in the browser. The Vite
+   server serves only the ONNX model, calibration, and configuration from the checkpoint directory;
+   message text stays in the browser.
 
 The notebooks are convenient entry points for the same data preparation, training, and evaluation
 steps. Their corresponding scripts contain the reusable implementation.
@@ -124,7 +126,7 @@ Run Python tests from the repository root:
 python -m unittest discover -s Tests -p "*.py"
 ```
 
-Start the browser demo after installing Node.js dependencies:
+Start the browser demo after installing Node.js and npm dependencies:
 
 ```powershell
 cd Dashboard

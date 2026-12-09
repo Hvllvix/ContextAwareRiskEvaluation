@@ -63,6 +63,7 @@ test("score preserves output schema and passes compact message/context inputs", 
       assert.deepEqual(inputs.message_character_ids.dims, [1, 8, 16]);
       assert.deepEqual(inputs.context_word_ids.dims, [1, 12]);
       assert.deepEqual(inputs.context_character_ids.dims, [1, 12, 16]);
+      assert.equal(inputs.context_character_ids.data.length, 12 * 16);
       return {
         Harm: { data: new Float32Array([0]) },
         Categories: { data: new Float32Array(7) },
@@ -90,4 +91,12 @@ test("sigmoid produces a bounded probability", () => {
   assert.equal(CARE.Sigmoid(0), 0.5);
   assert.ok(CARE.Sigmoid(20) > 0.99);
   assert.ok(CARE.Sigmoid(-20) < 0.01);
+});
+
+test("model loading accepts a local checkpoint URL or Hugging Face repository", () => {
+  assert.equal(CARE.ResolveModelBaseUrl("/care-model/"), "/care-model");
+  assert.equal(
+    CARE.ResolveModelBaseUrl("owner/CARE-Model-v2"),
+    "https://huggingface.co/owner/CARE-Model-v2/resolve/main",
+  );
 });

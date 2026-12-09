@@ -1,0 +1,286 @@
+{
+  "FalsePositives": [
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:44",
+      "CommentId": null,
+      "Label": 0.4000000059604645,
+      "Probability": 0.21695138469548855
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:61",
+      "CommentId": null,
+      "Label": 0.20000000298023224,
+      "Probability": 0.11656866112259677
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:86",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.14851660419538176
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:123",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.13348378703953673
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:211",
+      "CommentId": null,
+      "Label": 0.30000001192092896,
+      "Probability": 0.12214317606972429
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:236",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.11362873095728414
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:252",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.13570775457918666
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:267",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.11044252883312333
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:365",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.17676294054778366
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:417",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.1353508431567888
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:482",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.10880411045219934
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:499",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.2118431935246196
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:502",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.14308336850311232
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:515",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.1141909627922686
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:538",
+      "CommentId": null,
+      "Label": 0.30000001192092896,
+      "Probability": 0.20118825655743697
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:544",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.12165074876710301
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:546",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.11945898392147762
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:651",
+      "CommentId": null,
+      "Label": 0.20000000298023224,
+      "Probability": 0.14266406052130903
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:661",
+      "CommentId": null,
+      "Label": 0.0,
+      "Probability": 0.16600836388805085
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:820",
+      "CommentId": null,
+      "Label": 0.4000000059604645,
+      "Probability": 0.1160759112746526
+    }
+  ],
+  "FalseNegatives": [
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:137",
+      "CommentId": null,
+      "Label": 0.699999988079071,
+      "Probability": 0.10299971216784312
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:909",
+      "CommentId": null,
+      "Label": 0.6000000238418579,
+      "Probability": 0.09924863780068668
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:930",
+      "CommentId": null,
+      "Label": 0.5081967115402222,
+      "Probability": 0.101435867716569
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:1147",
+      "CommentId": null,
+      "Label": 0.948051929473877,
+      "Probability": 0.1027728662504293
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:1775",
+      "CommentId": null,
+      "Label": 0.5,
+      "Probability": 0.08815612842127363
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:2101",
+      "CommentId": null,
+      "Label": 0.6000000238418579,
+      "Probability": 0.08961158719581315
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:2287",
+      "CommentId": null,
+      "Label": 0.5,
+      "Probability": 0.09125542343037665
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:4331",
+      "CommentId": null,
+      "Label": 0.5,
+      "Probability": 0.09064969452464122
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:5584",
+      "CommentId": null,
+      "Label": 0.5,
+      "Probability": 0.09233585828411324
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:6582",
+      "CommentId": null,
+      "Label": 0.5,
+      "Probability": 0.1032622891844143
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:7115",
+      "CommentId": null,
+      "Label": 0.5,
+      "Probability": 0.10425922481172037
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:7205",
+      "CommentId": null,
+      "Label": 0.800000011920929,
+      "Probability": 0.10493900461460057
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:7280",
+      "CommentId": null,
+      "Label": 0.6428571343421936,
+      "Probability": 0.10154757488094637
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:7324",
+      "CommentId": null,
+      "Label": 0.5,
+      "Probability": 0.09257007766533862
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:7535",
+      "CommentId": null,
+      "Label": 0.703125,
+      "Probability": 0.09003105792752594
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:7802",
+      "CommentId": null,
+      "Label": 0.699999988079071,
+      "Probability": 0.09760852440714414
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:7946",
+      "CommentId": null,
+      "Label": 0.6000000238418579,
+      "Probability": 0.10534249976218862
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:8072",
+      "CommentId": null,
+      "Label": 0.5,
+      "Probability": 0.10075725908818191
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:9313",
+      "CommentId": null,
+      "Label": 1.0,
+      "Probability": 0.10334005786697013
+    },
+    {
+      "Source": "Civil Comments",
+      "GroupId": "test-00000-of-00001:10250",
+      "CommentId": null,
+      "Label": 0.800000011920929,
+      "Probability": 0.10401656329906436
+    }
+  ]
+}

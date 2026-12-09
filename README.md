@@ -7,9 +7,11 @@ CARE scores messages, not people. Outputs are estimates for human review, not mo
 ## Project status
 
 The ingestion, preprocessing, model, inference, evaluation, and browser-demo workflows are in place.
-No trained CARE weights or performance results are available yet. The local machine used for
-development has no CUDA GPU, so the training script exits without creating weights. Do not treat
-the demo or package as production-ready until training, evaluation, and release review are complete.
+A Kaggle-trained, capped pilot checkpoint and its evaluation artifacts are restored locally. This
+is a research/demo checkpoint, not a production-ready model. Pilot results include a 0.791 test
+Harm AUROC and a 67.4% HateCheck pass rate (Harm AUROC 0.604); its quality and calibration require
+substantial follow-up before any operational use. The local development machine has no CUDA GPU, so
+new training runs need a compatible GPU host such as Kaggle.
 
 Only four category heads have labels in the currently approved training sources:
 `Harassment`, `Threat`, `IdentityAttack`, and `Sexual`. `Doxxing`, `SelfHarm`, and `Cyberstalking`
@@ -119,7 +121,10 @@ model = CARE.FromPretrained("owner/CARE-Model-v2.0-char-gru-fp32")
 result = model.Score("A message to review", context=["An earlier turn"])
 ```
 
-The static browser demo is in [Dashboard/](Dashboard/). Configure its Vite package and run:
+The browser demo is in [Dashboard/](Dashboard/). It loads the checkpoint from
+`Models\Checkpoints\CARE-Model-v1` through the local Vite server; keep model files on this machine
+and do not add them to Git. Message text is scored in the browser and is not sent to the server.
+Start the demo with:
 
 ```powershell
 cd Dashboard
@@ -127,9 +132,12 @@ npm install
 npm run dev
 ```
 
-The demo requires a public Hugging Face model repository selected in its UI. Loading the model
-downloads model assets; message text is tokenized and scored locally in the browser after loading.
-No default repository is configured because trained artifacts do not exist yet.
+Install Node.js first if `npm` is not recognized in PowerShell, and run these commands from the
+`Dashboard` directory. The Vite server binds to `127.0.0.1`; open the Local URL it prints.
+
+The checkpoint must contain `model.onnx`, `Calibration.json`, and `Model-Config.json`. The local
+demo is for research and demonstration only; the current Kaggle artifacts are from a capped pilot,
+not a production-ready model.
 
 The JavaScript package source is in [Packages/JavaScript/Index.js](Packages/JavaScript/Index.js).
 Its tests can be run with `npm test` from that directory.

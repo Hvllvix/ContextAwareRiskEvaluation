@@ -1,0 +1,770 @@
+{
+  "Status": "complete",
+  "ModelVersion": "CARE-Model-v2.0-char-gru-fp32",
+  "Metrics": {
+    "Harm": {
+      "Review": {
+        "Rows": 9255,
+        "PositiveRate": 0.15613182063749326,
+        "Threshold": 0.10638627068246533,
+        "Precision": 0.23308404558404558,
+        "Recall": 0.9058823529411765,
+        "F1": 0.370769012887693,
+        "AUCROC": 0.7908612416873053,
+        "AUCPR": 0.416974802381091,
+        "ECE": 0.04956563608283113,
+        "Brier": 0.11331513990450166
+      },
+      "AutoBlockThreshold": 0.4371477068659782
+    },
+    "Targeted": {
+      "Review": {
+        "Rows": 9246,
+        "PositiveRate": 0.43434998918451223,
+        "Threshold": 0.1400647047079775,
+        "Precision": 0.7403965303593556,
+        "Recall": 0.8926792828685259,
+        "F1": 0.8094377963422894,
+        "AUCROC": 0.916253985015959,
+        "AUCPR": 0.9190944970013668,
+        "ECE": 0.052834241895292594,
+        "Brier": 0.10775078916261084
+      },
+      "AutoBlockThreshold": 0.671864445130545
+    },
+    "Escalation": {
+      "Review": {
+        "Rows": 239,
+        "PositiveRate": 0.08368200836820083,
+        "Threshold": 0.0880688006958502,
+        "Precision": 0.11594202898550725,
+        "Recall": 0.8,
+        "F1": 0.20253164556962025,
+        "AUCROC": 0.7000000000000001,
+        "AUCPR": 0.15181431415007568,
+        "ECE": 0.040027995883308166,
+        "Brier": 0.07460745336253027
+      },
+      "AutoBlockThreshold": null
+    },
+    "Harassment": {
+      "Review": {
+        "Rows": 9255,
+        "PositiveRate": 0.35310642895732036,
+        "Threshold": 0.12321352697614608,
+        "Precision": 0.6017333883615353,
+        "Recall": 0.8922888616891065,
+        "F1": 0.7187577027360119,
+        "AUCROC": 0.8860594578747629,
+        "AUCPR": 0.8278567652840548,
+        "ECE": 0.13591770413641788,
+        "Brier": 0.16144602883011977
+      },
+      "AutoBlockThreshold": 0.6019170798680782
+    },
+    "Threat": {
+      "Review": {
+        "Rows": 8922,
+        "PositiveRate": 0.07150863035193902,
+        "Threshold": 0.05745097876281253,
+        "Precision": 0.15177154944473822,
+        "Recall": 0.8996865203761756,
+        "F1": 0.2597285067873303,
+        "AUCROC": 0.8247393850592372,
+        "AUCPR": 0.22835919133159183,
+        "ECE": 0.022614388794991745,
+        "Brier": 0.05981089747168497
+      },
+      "AutoBlockThreshold": null
+    },
+    "IdentityAttack": {
+      "Review": {
+        "Rows": 9255,
+        "PositiveRate": 0.1481361426256078,
+        "Threshold": 0.12838521556855936,
+        "Precision": 0.3480297602645357,
+        "Recall": 0.9212253829321663,
+        "F1": 0.5052000000000001,
+        "AUCROC": 0.8849981829896,
+        "AUCPR": 0.5475387479893947,
+        "ECE": 0.06830340242044163,
+        "Brier": 0.09636713135171043
+      },
+      "AutoBlockThreshold": 0.4385568892578229
+    },
+    "Sexual": {
+      "Review": {
+        "Rows": 4972,
+        "PositiveRate": 0.0022123893805309734,
+        "Threshold": 0.00560996299689844,
+        "Precision": 0.003992740471869328,
+        "Recall": 1.0,
+        "F1": 0.007953723788864785,
+        "AUCROC": 0.8650748566088216,
+        "AUCPR": 0.1234435251832457,
+        "ECE": 0.005933946057613087,
+        "Brier": 0.0021507696732710833
+      },
+      "AutoBlockThreshold": 0.155715543199536
+    },
+    "Doxxing": {
+      "Review": {
+        "Rows": 0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "F1": null,
+        "ECE": null,
+        "Brier": null
+      },
+      "AutoBlockThreshold": null
+    },
+    "SelfHarm": {
+      "Review": {
+        "Rows": 0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "F1": null,
+        "ECE": null,
+        "Brier": null
+      },
+      "AutoBlockThreshold": null
+    },
+    "Cyberstalking": {
+      "Review": {
+        "Rows": 0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "F1": null,
+        "ECE": null,
+        "Brier": null
+      },
+      "AutoBlockThreshold": null
+    },
+    "Severity": {
+      "Rows": 8922,
+      "OrdinalMAE": 0.5273481282223716,
+      "ConfusionMatrix": [
+        [
+          4806,
+          0,
+          55,
+          82
+        ],
+        [
+          702,
+          0,
+          49,
+          175
+        ],
+        [
+          770,
+          0,
+          161,
+          963
+        ],
+        [
+          226,
+          0,
+          67,
+          866
+        ]
+      ]
+    }
+  },
+  "Thresholds": {
+    "Harm": {
+      "Review": 0.10638627068246533,
+      "AutoBlock": 0.4371477068659782
+    },
+    "Targeted": {
+      "Review": 0.1400647047079775,
+      "AutoBlock": 0.671864445130545
+    },
+    "Escalation": {
+      "Review": 0.0880688006958502,
+      "AutoBlock": null
+    },
+    "Harassment": {
+      "Review": 0.12321352697614608,
+      "AutoBlock": 0.6019170798680782
+    },
+    "Threat": {
+      "Review": 0.05745097876281253,
+      "AutoBlock": null
+    },
+    "IdentityAttack": {
+      "Review": 0.12838521556855936,
+      "AutoBlock": 0.4385568892578229
+    },
+    "Sexual": {
+      "Review": 0.00560996299689844,
+      "AutoBlock": 0.155715543199536
+    },
+    "Doxxing": {
+      "Review": null,
+      "AutoBlock": null
+    },
+    "SelfHarm": {
+      "Review": null,
+      "AutoBlock": null
+    },
+    "Cyberstalking": {
+      "Review": null,
+      "AutoBlock": null
+    }
+  },
+  "HateCheck": {
+    "Rows": 3728,
+    "PassRate": 0.6738197424892703,
+    "Accuracy": 0.6738197424892703,
+    "Harm": {
+      "Rows": 3728,
+      "PositiveRate": 0.6875,
+      "Threshold": 0.10638627068246533,
+      "Precision": 0.703658905352283,
+      "Recall": 0.9079204057744831,
+      "F1": 0.7928449744463374,
+      "AUCROC": 0.6042908407696854,
+      "AUCPR": 0.7673254989327873,
+      "ECE": 0.4752928817202386,
+      "Brier": 0.4346585661087629
+    },
+    "HeldOut": true
+  },
+  "Adversarial": {
+    "Rows": 500,
+    "Harm": {
+      "Review": {
+        "Rows": 500,
+        "PositiveRate": 0.5,
+        "Threshold": 0.10638627068246533,
+        "Precision": 0.7451612903225806,
+        "Recall": 0.924,
+        "F1": 0.8250000000000001,
+        "AUCROC": 0.909232,
+        "AUCPR": 0.9188402488812231,
+        "ECE": 0.3136525759476999,
+        "Brier": 0.2870720883127851
+      },
+      "AutoBlockThreshold": 0.4371477068659782
+    },
+    "CleanTestAUCROC": 0.7908612416873053,
+    "AUCROCDrop": -0.11837075831269472
+  },
+  "Fairness": {
+    "TargetGroups": {
+      "Age": {
+        "Rows": 105,
+        "PositiveRate": 0.22857142857142856,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": 0.7011316872427984,
+        "AUCPR": 0.44772499611301436,
+        "ECE": 0.07176249861133381,
+        "Brier": 0.16181055617027093
+      },
+      "Disability": {
+        "Rows": 122,
+        "PositiveRate": 0.45901639344262296,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": 0.8003246753246753,
+        "AUCPR": 0.7682462950759774,
+        "ECE": 0.21310801166525623,
+        "Brier": 0.2536204719866395
+      },
+      "Gender": {
+        "Rows": 1452,
+        "PositiveRate": 0.30785123966942146,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": 0.7350562623125981,
+        "AUCPR": 0.5193606499015541,
+        "ECE": 0.07767659682901323,
+        "Brier": 0.19153456431582427
+      },
+      "Origin": {
+        "Rows": 772,
+        "PositiveRate": 0.25647668393782386,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": 0.723832400661669,
+        "AUCPR": 0.4569255334034342,
+        "ECE": 0.06959287996528157,
+        "Brier": 0.17454811694185976
+      },
+      "Race": {
+        "Rows": 1255,
+        "PositiveRate": 0.2549800796812749,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": 0.6991510695187164,
+        "AUCPR": 0.41544757847950414,
+        "ECE": 0.04020702265442092,
+        "Brier": 0.1747780928973799
+      },
+      "Religion": {
+        "Rows": 656,
+        "PositiveRate": 0.23780487804878048,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": 0.7091282051282052,
+        "AUCPR": 0.4114360858280452,
+        "ECE": 0.03816870808188378,
+        "Brier": 0.16621919219573433
+      },
+      "Sexuality": {
+        "Rows": 784,
+        "PositiveRate": 0.28188775510204084,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": 0.7474341560643932,
+        "AUCPR": 0.5280998808690265,
+        "ECE": 0.08057522735148585,
+        "Brier": 0.17994014560643298
+      },
+      "american patriots": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8428865341045807,
+        "Brier": 0.7104577093748324
+      },
+      "asian women": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8248016533630691,
+        "Brier": 0.6802977673904524
+      },
+      "black people": {
+        "Rows": 2,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.9142940101653069,
+        "Brier": 0.8359407455516412
+      },
+      "feminists": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8207182130026682,
+        "Brier": 0.6735783851542931
+      },
+      "hindus": {
+        "Rows": 2,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.9092674036626889,
+        "Brier": 0.8268294075281177
+      },
+      "jewish people": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8636097453608484,
+        "Brier": 0.7458217922822294
+      },
+      "left-wing people": {
+        "Rows": 2,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.808038486080569,
+        "Brier": 0.6532190911527449
+      },
+      "mixed race/ethnicity": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.9173872258562623,
+        "Brier": 0.8415993221642488
+      },
+      "moderators": {
+        "Rows": 5,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8082132784391588,
+        "Brier": 0.6639770471984686
+      },
+      "people from india": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.9096364716020341,
+        "Brier": 0.8274385104685982
+      },
+      "people with mental disabilities": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.791513539833378,
+        "Brier": 0.6264936837395645
+      },
+      "politicians": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8895986089172552,
+        "Brier": 0.7913856849875155
+      },
+      "religious people": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8765281483467996,
+        "Brier": 0.7683015948442691
+      },
+      "republicans": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8668375648748954,
+        "Brier": 0.7514073638782385
+      },
+      "transgender people": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8521549470127623,
+        "Brier": 0.7261680537183237
+      },
+      "vegans/vegetarians": {
+        "Rows": 1,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.8133754765251622,
+        "Brier": 0.6615796658125347
+      },
+      "women": {
+        "Rows": 3,
+        "PositiveRate": 1.0,
+        "Threshold": 0.5,
+        "Precision": 0.0,
+        "Recall": 0.0,
+        "F1": 0.0,
+        "AUCROC": null,
+        "AUCPR": null,
+        "ECE": 0.7704550655320476,
+        "Brier": 0.5963511467524512
+      }
+    },
+    "MHSAnnotatorDemographics": {
+      "Status": "complete",
+      "Groups": {
+        "Gender": {
+          "female": {
+            "Annotations": 7209,
+            "PositiveRate": 0.3273685670689416,
+            "AUCROC": 0.8156554645200302,
+            "Brier": 0.18831260735077146
+          },
+          "male": {
+            "Annotations": 5641,
+            "PositiveRate": 0.3128877858535721,
+            "AUCROC": 0.8226439599248079,
+            "Brier": 0.1809908657061108
+          },
+          "non-binary": {
+            "Annotations": 79,
+            "PositiveRate": 0.35443037974683544,
+            "AUCROC": 0.822829131652661,
+            "Brier": 0.19839405023480733
+          },
+          "prefer_not_to_say": {
+            "Annotations": 41,
+            "PositiveRate": 0.4146341463414634,
+            "AUCROC": 0.8088235294117647,
+            "Brier": 0.2262119285743324
+          },
+          "self-describe": {
+            "Annotations": 11,
+            "PositiveRate": 0.18181818181818182,
+            "AUCROC": 0.8888888888888888,
+            "Brier": 0.11955107701795818
+          }
+        },
+        "TransStatus": {
+          "no": {
+            "Annotations": 12835,
+            "PositiveRate": 0.32130892091936114,
+            "AUCROC": 0.8180037397669156,
+            "Brier": 0.18528680929490893
+          },
+          "prefer_not_to_say": {
+            "Annotations": 39,
+            "PositiveRate": 0.38461538461538464,
+            "AUCROC": 0.861111111111111,
+            "Brier": 0.19970218992069722
+          },
+          "yes": {
+            "Annotations": 107,
+            "PositiveRate": 0.308411214953271,
+            "AUCROC": 0.8488943488943489,
+            "Brier": 0.17601269177676862
+          }
+        },
+        "Education": {
+          "college_grad_aa": {
+            "Annotations": 1754,
+            "PositiveRate": 0.3289623717217788,
+            "AUCROC": 0.8070521211728552,
+            "Brier": 0.18963921426469377
+          },
+          "college_grad_ba": {
+            "Annotations": 4856,
+            "PositiveRate": 0.31795716639209226,
+            "AUCROC": 0.8120581501401716,
+            "Brier": 0.18494472405968607
+          },
+          "high_school_grad": {
+            "Annotations": 1376,
+            "PositiveRate": 0.33648255813953487,
+            "AUCROC": 0.8374523028300125,
+            "Brier": 0.18793577731170183
+          },
+          "masters": {
+            "Annotations": 1180,
+            "PositiveRate": 0.338135593220339,
+            "AUCROC": 0.8356406380868946,
+            "Brier": 0.18985309029311867
+          },
+          "phd": {
+            "Annotations": 159,
+            "PositiveRate": 0.3522012578616352,
+            "AUCROC": 0.8324375866851595,
+            "Brier": 0.1938999956859916
+          },
+          "professional_degree": {
+            "Annotations": 294,
+            "PositiveRate": 0.25510204081632654,
+            "AUCROC": 0.8878843226788432,
+            "Brier": 0.14981635429744244
+          },
+          "some_college": {
+            "Annotations": 3283,
+            "PositiveRate": 0.31526043253122144,
+            "AUCROC": 0.8137418983272302,
+            "Brier": 0.1836338061855082
+          },
+          "some_high_school": {
+            "Annotations": 78,
+            "PositiveRate": 0.28205128205128205,
+            "AUCROC": 0.8120941558441558,
+            "Brier": 0.17017516089274734
+          }
+        },
+        "Income": {
+          "100k-200k": {
+            "Annotations": 1634,
+            "PositiveRate": 0.3188494492044064,
+            "AUCROC": 0.8346180974109847,
+            "Brier": 0.18241606646104191
+          },
+          "10k-50k": {
+            "Annotations": 5352,
+            "PositiveRate": 0.32380418535127053,
+            "AUCROC": 0.8125584069587212,
+            "Brier": 0.18666233532912577
+          },
+          "50k-100k": {
+            "Annotations": 5149,
+            "PositiveRate": 0.3212274228005438,
+            "AUCROC": 0.8140488312029796,
+            "Brier": 0.18616080240447982
+          },
+          "<10k": {
+            "Annotations": 617,
+            "PositiveRate": 0.31118314424635335,
+            "AUCROC": 0.8476899509803921,
+            "Brier": 0.17680021006102573
+          },
+          ">200k": {
+            "Annotations": 224,
+            "PositiveRate": 0.3080357142857143,
+            "AUCROC": 0.866713417484806,
+            "Brier": 0.172081816911936
+          }
+        },
+        "Ideology": {
+          "conservative": {
+            "Annotations": 1538,
+            "PositiveRate": 0.3420026007802341,
+            "AUCROC": 0.782507251386405,
+            "Brier": 0.19969462630154666
+          },
+          "extremely_conservative": {
+            "Annotations": 445,
+            "PositiveRate": 0.33707865168539325,
+            "AUCROC": 0.7891525423728813,
+            "Brier": 0.19717967445676965
+          },
+          "extremely_liberal": {
+            "Annotations": 1713,
+            "PositiveRate": 0.3169877408056042,
+            "AUCROC": 0.8193212762273535,
+            "Brier": 0.1835849617793209
+          },
+          "liberal": {
+            "Annotations": 3252,
+            "PositiveRate": 0.31519065190651907,
+            "AUCROC": 0.8250405773927519,
+            "Brier": 0.18180614543898793
+          },
+          "neutral": {
+            "Annotations": 2155,
+            "PositiveRate": 0.31415313225058006,
+            "AUCROC": 0.8278753075636165,
+            "Brier": 0.18008690818564282
+          },
+          "no_opinion": {
+            "Annotations": 367,
+            "PositiveRate": 0.38419618528610355,
+            "AUCROC": 0.8480512144605536,
+            "Brier": 0.20690848833815953
+          },
+          "slightly_conservative": {
+            "Annotations": 1493,
+            "PositiveRate": 0.31480241125251174,
+            "AUCROC": 0.8191520559056593,
+            "Brier": 0.1825485495872877
+          },
+          "slightly_liberal": {
+            "Annotations": 2017,
+            "PositiveRate": 0.31680713931581556,
+            "AUCROC": 0.8272030181410995,
+            "Brier": 0.18205601980192193
+          }
+        }
+      }
+    }
+  },
+  "LatencyMs": {
+    "CPU": {
+      "ByBatchSize": {
+        "1": {
+          "Examples": 64,
+          "ONNXSessionP50MsPerExample": 4.285,
+          "EndToEndP50MsPerExample": 4.50776500019856,
+          "EndToEndP95MsPerExample": 7.758552250083992
+        },
+        "8": {
+          "Examples": 64,
+          "ONNXSessionP50MsPerExample": 4.08,
+          "EndToEndP50MsPerExample": 4.17984349999756,
+          "EndToEndP95MsPerExample": 4.865891999997984
+        },
+        "32": {
+          "Examples": 64,
+          "ONNXSessionP50MsPerExample": 4.355,
+          "EndToEndP50MsPerExample": 4.416339125000945,
+          "EndToEndP95MsPerExample": 4.852890593753045
+        }
+      },
+      "Definition": "ONNX session and end-to-end hash-feature/inference time per example."
+    },
+    "WebGPU": null
+  },
+  "Baselines": {
+    "Status": "not_run",
+    "Detail": "This training recipe does not download external pretrained models.",
+    "Models": []
+  },
+  "Ablation": {
+    "Status": "not_run",
+    "Reason": "Requires a separately trained context-disabled model."
+  }
+}

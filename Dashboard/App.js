@@ -1,6 +1,11 @@
 import { CARE } from "care-risk";
+import * as ortWasm from "onnxruntime-web";
 
-const ModelRepository = document.querySelector("#model-repository");
+ortWasm.env.wasm.wasmPaths = {
+  mjs: "/care-runtime/ort-wasm-simd-threaded.mjs",
+  wasm: "/care-runtime/ort-wasm-simd-threaded.wasm",
+};
+
 const LoadButton = document.querySelector("#load-model");
 const ScoreButton = document.querySelector("#score-message");
 const ThreadButton = document.querySelector("#score-thread");
@@ -18,6 +23,7 @@ UseContext.addEventListener("change", () => {
 
 LoadButton.addEventListener("click", async () => {
   Model = null;
+  LoadButton.disabled = true;
   ScoreButton.disabled = true;
   ThreadButton.disabled = true;
   Progress.hidden = false;
@@ -25,7 +31,7 @@ LoadButton.addEventListener("click", async () => {
   Status.textContent = "Loading ONNX model and configuration…";
   try {
     Model = await CARE.Load(
-      ModelRepository.value,
+      "/care-model",
       (message) => {
         Status.textContent = message;
       },
@@ -39,6 +45,7 @@ LoadButton.addEventListener("click", async () => {
     Status.textContent = `Model load failed: ${error.message}`;
   } finally {
     Progress.hidden = true;
+    LoadButton.disabled = false;
   }
 });
 

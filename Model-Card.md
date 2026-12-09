@@ -2,12 +2,17 @@
 
 ## Model status
 
-**Status: not trained or released.** This repository contains the training and inference pipeline,
-but no CARE checkpoint, ONNX model, calibrated thresholds, or measured evaluation results. The
-development machine has no CUDA GPU. Do not cite this document as evidence of model performance.
+**Status: trained pilot; not release-ready.** A local checkpoint is available at
+`Models/Checkpoints/CARE-Model-v1` with model version `CARE-Model-v2.0-char-gru-fp32`. It was trained
+on Kaggle using a capped data run; this is not a full-data training run, and its thresholds are not
+approved for deployment or automated action.
 
-The planned identifier is `CARE-Model-v2.0-char-gru-fp32`; it must not be used as a model release identifier
-until training, evaluation, licensing, and model-hosting reviews are complete.
+The current pilot report records 93,919 training rows per epoch, 9,486 validation rows, and 9,255
+test rows. Validation macro-AUC was 0.819. On the held-out test split, Harm AUROC was 0.791; at its
+high-recall review threshold, precision was 23.3% and recall was 90.6%. On HateCheck, pass rate was
+67.4%, Harm AUROC was 0.604, and Harm ECE was 0.475. Severity ordinal MAE was 0.527. These pilot
+results show meaningful limitations, especially on functional generalization and calibration; they
+are not evidence of production suitability.
 
 ## Model details
 
@@ -81,14 +86,15 @@ retrieved with MinHash and verified using exact Jaccard similarity before remova
 80/10/10 by source, harm bin, and primary category; CAD threads are kept within a single split.
 Tokenization occurs per batch rather than persisting duplicated token arrays.
 
-No full dataset preprocessing, model training, calibration, ONNX export, or trained-model
-evaluation has completed. The notebooks have only been exercised in controlled smoke mode. The
-evaluation workflow reports classification, calibration, fairness, held-out functional,
-adversarial, and latency measures when artifacts exist; none are claimed here.
+The restored artifacts include processed data, a calibrated ONNX export, and a pilot evaluation
+report. Full-source training and release-level validation have not been completed. The report
+includes classification, calibration, fairness, held-out functional, and adversarial measures;
+interpret these cautiously because the run was capped and some test slices are small.
 
 ## Limitations and risks
 
-- No trained weights or empirical performance results are available.
+- The only available checkpoint is a capped pilot; its functional-test and calibration results are
+  weak and do not support production use.
 - The source datasets have different collection settings, populations, and labeling conventions.
 - The currently supported categories are incompletely covered and source-dependent.
 - Doxxing, self-harm, and cyberstalking are not trained or scored.

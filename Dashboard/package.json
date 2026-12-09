@@ -4,12 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
-    "care-risk": "file:../Packages/JavaScript"
+    "care-risk": "file:../Packages/JavaScript",
+    "onnxruntime-web": "^1.31.1"
   },
   "devDependencies": {
     "vite": "^6.0.0"

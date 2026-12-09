@@ -22,10 +22,10 @@ export class CARE {
 
   static async Load(repository, onStatus = () => {}) {
     if (typeof repository !== "string" || !repository.trim()) {
-      throw new TypeError("A public Hugging Face model repository is required.");
+      throw new TypeError("A local model URL or Hugging Face model repository is required.");
     }
 
-    const repositoryUrl = `https://huggingface.co/${repository.trim()}/resolve/main`;
+    const repositoryUrl = CARE.ResolveModelBaseUrl(repository);
     onStatus("Loading model metadata…");
     const [calibration, config] = await Promise.all([
       CARE.FetchJson(`${repositoryUrl}/Calibration.json`),
@@ -40,6 +40,7 @@ export class CARE {
     if (typeof navigator !== "undefined" && navigator.gpu) {
       try {
         runtimeModule = await import("onnxruntime-web/webgpu");
+        runtimeModule.env.wasm.wasmPaths = ortWasm.env.wasm.wasmPaths;
         session = await runtimeModule.InferenceSession.create(modelUrl, {
           executionProviders: ["webgpu"],
         });
@@ -91,6 +92,14 @@ export class CARE {
       runtime,
       runtimeModule,
     );
+  }
+
+  static ResolveModelBaseUrl(source) {
+    const trimmed = source.trim().replace(/\/+$/u, "");
+    if (trimmed.startsWith("/") || /^https?:\/\//iu.test(trimmed)) {
+      return trimmed;
+    }
+    return `https://huggingface.co/${trimmed}/resolve/main`;
   }
 
   async Score(text, context = []) {
@@ -242,7 +251,7 @@ export class CARE {
     for (let index = 0; index < recentTurns.length; index += 1) {
       if (index > 0) {
         features.push(config.WordVocabularySize - 1);
-        characters.push([]);
+        characters.push(new Array(config.CharacterNgramLimit).fill(0));
       }
       const encoded = CARE.Encode(
         recentTurns[index],

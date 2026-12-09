@@ -22,7 +22,7 @@ LoadButton.addEventListener("click", async () => {
   ThreadButton.disabled = true;
   Progress.hidden = false;
   Progress.removeAttribute("value");
-  Status.textContent = "Loading tokenizer and ONNX model…";
+  Status.textContent = "Loading ONNX model and configuration…";
   try {
     Model = await CARE.Load(
       ModelRepository.value,

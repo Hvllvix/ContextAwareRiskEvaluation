@@ -3,53 +3,66 @@ import assert from "node:assert/strict";
 
 import { CARE } from "./Index.js";
 
-test("int64 tensor preserves shape and values", () => {
-  class MockTensor {
-    constructor(type, data, dims) {
-      this.type = type;
-      this.data = data;
-      this.dims = dims;
-    }
+const config = {
+  ModelVersion: "test",
+  MaxMessageLength: 8,
+  MaxContextLength: 12,
+  WordVocabularySize: 32768,
+  CharacterVocabularySize: 65536,
+  CharacterNgramLimit: 16,
+  SupportedCategories: ["Harassment", "Threat", "IdentityAttack", "Sexual"],
+};
+
+class MockTensor {
+  constructor(type, data, dims) {
+    this.type = type;
+    this.data = data;
+    this.dims = dims;
   }
-  const care = new CARE(null, null, {}, {}, "WASM", { Tensor: MockTensor });
+}
+
+test("int64 tensor preserves shape and values", () => {
+  const care = new CARE(null, {}, config, "WASM", { Tensor: MockTensor });
   const tensor = care.ToInt64Tensor([2, 4, 8, 16], [1, 4]);
   assert.equal(tensor.type, "int64");
   assert.deepEqual(tensor.dims, [1, 4]);
   assert.deepEqual(Array.from(tensor.data), [2n, 4n, 8n, 16n]);
 });
 
-test("sigmoid produces a bounded probability", () => {
-  assert.equal(CARE.Sigmoid(0), 0.5);
-  assert.ok(CARE.Sigmoid(20) > 0.99);
-  assert.ok(CARE.Sigmoid(-20) < 0.01);
+test("hash features are deterministic and include character n-grams", () => {
+  const first = CARE.Encode("HÄRM!", 8, config);
+  const second = CARE.Encode("HÄRM!", 8, config);
+  assert.deepEqual(first, second);
+  assert.equal(first.WordIds.length, 8);
+  assert.equal(first.CharacterIds.length, 8 * config.CharacterNgramLimit);
+  assert.equal(first.WordIds[7], 28115);
+  assert.deepEqual(first.CharacterIds.slice(-16), [
+    44745,
+    59746,
+    3790,
+    48500,
+    32642,
+    17699,
+    52375,
+    57031,
+    28389,
+    23878,
+    47459,
+    800,
+    0,
+    0,
+    0,
+    0,
+  ]);
 });
 
-test("score preserves training lengths and hides unsupported categories", async () => {
-  class MockTensor {
-    constructor(type, data, dims) {
-      this.type = type;
-      this.data = data;
-      this.dims = dims;
-    }
-  }
-  const calls = [];
-  const tokenizer = Object.assign(
-    (prompts, options) => {
-      calls.push({ prompts, options });
-      return {
-        input_ids: {
-          data: new BigInt64Array(prompts.length * options.max_length).fill(1n),
-        },
-        attention_mask: {
-          data: new BigInt64Array(prompts.length * options.max_length).fill(1n),
-        },
-      };
-    },
-    { pad_token_id: 0, sep_token: "[SEP]" },
-  );
+test("score preserves output schema and passes compact message/context inputs", async () => {
   const session = {
     async run(inputs) {
-      assert.deepEqual(inputs.input_ids.dims, [1, 5, 512]);
+      assert.deepEqual(inputs.message_word_ids.dims, [1, 8]);
+      assert.deepEqual(inputs.message_character_ids.dims, [1, 8, 16]);
+      assert.deepEqual(inputs.context_word_ids.dims, [1, 12]);
+      assert.deepEqual(inputs.context_character_ids.dims, [1, 12, 16]);
       return {
         Harm: { data: new Float32Array([0]) },
         Categories: { data: new Float32Array(7) },
@@ -59,27 +72,22 @@ test("score preserves training lengths and hides unsupported categories", async 
       };
     },
   };
-  const config = {
-    ModelVersion: "test",
-    MaxMessageLength: 256,
-    MaxContextLength: 512,
-    SupportedCategories: ["Harassment", "Threat", "IdentityAttack", "Sexual"],
-  };
   const care = new CARE(
     session,
-    tokenizer,
     {},
     config,
     "WASM",
     { Tensor: MockTensor },
   );
 
-  const result = await care.Score("sample message");
+  const result = await care.Score("sample message", ["prior turn"]);
 
-  assert.deepEqual(
-    calls.map((call) => call.options.max_length),
-    [256, 512],
-  );
   assert.equal(result.Categories.Harassment, 0.5);
   assert.equal(result.Categories.Doxxing, null);
+});
+
+test("sigmoid produces a bounded probability", () => {
+  assert.equal(CARE.Sigmoid(0), 0.5);
+  assert.ok(CARE.Sigmoid(20) > 0.99);
+  assert.ok(CARE.Sigmoid(-20) < 0.01);
 });

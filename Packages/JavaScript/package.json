@@ -14,7 +14,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@huggingface/transformers": "^4.3.2",
     "onnxruntime-web": "^1.31.1"
   }
 }

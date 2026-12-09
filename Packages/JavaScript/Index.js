@@ -1,4 +1,3 @@
-import { AutoTokenizer } from "@huggingface/transformers";
 import * as ortWasm from "onnxruntime-web";
 
 const CategoryNames = [
@@ -13,9 +12,8 @@ const CategoryNames = [
 const HeadNames = ["Harm", "Categories", "Severity", "Targeted", "Escalation"];
 
 export class CARE {
-  constructor(session, tokenizer, calibration, config, runtime, runtimeModule) {
+  constructor(session, calibration, config, runtime, runtimeModule) {
     this.Session = session;
-    this.Tokenizer = tokenizer;
     this.Calibration = calibration;
     this.Config = config;
     this.Runtime = runtime;
@@ -28,9 +26,8 @@ export class CARE {
     }
 
     const repositoryUrl = `https://huggingface.co/${repository.trim()}/resolve/main`;
-    onStatus("Loading tokenizer and model metadata…");
-    const [tokenizer, calibration, config] = await Promise.all([
-      AutoTokenizer.from_pretrained(repository.trim()),
+    onStatus("Loading model metadata…");
+    const [calibration, config] = await Promise.all([
       CARE.FetchJson(`${repositoryUrl}/Calibration.json`),
       CARE.FetchJson(`${repositoryUrl}/Model-Config.json`),
     ]);
@@ -75,11 +72,20 @@ export class CARE {
       config.MaxMessageLength <= 0 ||
       config.MaxContextLength < config.MaxMessageLength
     ) {
-      throw new Error("The model repository has invalid tokenizer length metadata.");
+      throw new Error("The model repository has invalid sequence length metadata.");
+    }
+    if (
+      !Number.isInteger(config.WordVocabularySize) ||
+      !Number.isInteger(config.CharacterVocabularySize) ||
+      !Number.isInteger(config.CharacterNgramLimit) ||
+      config.WordVocabularySize < 2 ||
+      config.CharacterVocabularySize < 2 ||
+      config.CharacterNgramLimit < 1
+    ) {
+      throw new Error("The model repository has invalid character feature metadata.");
     }
     return new CARE(
       session,
-      tokenizer,
       calibration.Temperatures,
       config,
       runtime,
@@ -96,59 +102,34 @@ export class CARE {
     }
 
     const recentContext = context.slice(-3);
-    const separator = this.Tokenizer.sep_token || "[SEP]";
-    const prompts = [
-      `[HARM] ${text}`,
-      `[CAT] ${text}`,
-      `[SEV] ${text}`,
-      `[TGT] ${text}`,
-      `[ESC] ${[...recentContext, text].join(` ${separator} `)}`,
-    ];
-    const messageLength = this.Config.MaxMessageLength;
-    const contextLength = this.Config.MaxContextLength;
-    const [messageEncoded, contextEncoded] = await Promise.all([
-      this.Tokenizer(prompts.slice(0, 4), {
-        max_length: messageLength,
-        padding: "max_length",
-        truncation: true,
-      }),
-      this.Tokenizer([prompts[4]], {
-        max_length: contextLength,
-        padding: "max_length",
-        truncation: true,
-      }),
-    ]);
-    const sequenceLength = Math.max(messageLength, contextLength);
-    const inputIds = new Array(5 * sequenceLength).fill(
-      this.Tokenizer.pad_token_id ?? 0,
-    );
-    const attentionMask = new Array(5 * sequenceLength).fill(0);
-    for (let head = 0; head < 4; head += 1) {
-      const sourceOffset = head * messageLength;
-      const targetOffset = head * sequenceLength;
-      for (let token = 0; token < messageLength; token += 1) {
-        inputIds[targetOffset + token] =
-          messageEncoded.input_ids.data[sourceOffset + token];
-        attentionMask[targetOffset + token] =
-          messageEncoded.attention_mask.data[sourceOffset + token];
-      }
-    }
-    for (let token = 0; token < contextLength; token += 1) {
-      const targetOffset = 4 * sequenceLength + token;
-      inputIds[targetOffset] = contextEncoded.input_ids.data[token];
-      attentionMask[targetOffset] = contextEncoded.attention_mask.data[token];
-    }
-    const inputIdsTensor = this.ToInt64Tensor(inputIds, [1, 5, sequenceLength]);
-    const attentionMaskTensor = this.ToInt64Tensor(
-      attentionMask,
-      [1, 5, sequenceLength],
-    );
-    const markerPositions = this.ToInt64Tensor([1, 1, 1, 1, 1], [1, 5]);
     const started = performance.now();
+    const message = CARE.Encode(
+      text,
+      this.Config.MaxMessageLength,
+      this.Config,
+    );
+    const thread = CARE.EncodeContext(
+      [...recentContext, text],
+      this.Config.MaxContextLength,
+      this.Config,
+    );
     const outputs = await this.Session.run({
-      input_ids: inputIdsTensor,
-      attention_mask: attentionMaskTensor,
-      marker_positions: markerPositions,
+      message_word_ids: this.ToInt64Tensor(
+        message.WordIds,
+        [1, this.Config.MaxMessageLength],
+      ),
+      message_character_ids: this.ToInt64Tensor(
+        message.CharacterIds,
+        [1, this.Config.MaxMessageLength, this.Config.CharacterNgramLimit],
+      ),
+      context_word_ids: this.ToInt64Tensor(
+        thread.WordIds,
+        [1, this.Config.MaxContextLength],
+      ),
+      context_character_ids: this.ToInt64Tensor(
+        thread.CharacterIds,
+        [1, this.Config.MaxContextLength, this.Config.CharacterNgramLimit],
+      ),
     });
     const latencyMs = performance.now() - started;
     const logits = Object.fromEntries(
@@ -224,6 +205,103 @@ export class CARE {
       throw new Error(`Could not load ${url}: HTTP ${response.status}`);
     }
     return response.json();
+  }
+
+  static Encode(text, maximumLength, config) {
+    const normalized = text
+      .normalize("NFKC")
+      .replace(/[\u200b\u200c\u200d\ufeff]/gu, "")
+      .toLowerCase();
+    const tokens = normalized.match(/\S+/gu) ?? ["<empty>"];
+    const wordIds = [];
+    const characterRows = [];
+    for (const token of tokens.slice(-maximumLength)) {
+      wordIds.push(
+        CARE.HashBucket(token, config.WordVocabularySize - 1),
+      );
+      const features = CARE.CharacterNgramIds(token, config);
+      characterRows.push([
+        ...features,
+        ...new Array(config.CharacterNgramLimit - features.length).fill(0),
+      ]);
+    }
+    const missing = maximumLength - wordIds.length;
+    return {
+      WordIds: [...new Array(missing).fill(0), ...wordIds],
+      CharacterIds: [
+        ...new Array(missing * config.CharacterNgramLimit).fill(0),
+        ...characterRows.flat(),
+      ],
+    };
+  }
+
+  static EncodeContext(turns, maximumLength, config) {
+    const features = [];
+    const characters = [];
+    const recentTurns = turns.slice(-4);
+    for (let index = 0; index < recentTurns.length; index += 1) {
+      if (index > 0) {
+        features.push(config.WordVocabularySize - 1);
+        characters.push([]);
+      }
+      const encoded = CARE.Encode(
+        recentTurns[index],
+        maximumLength,
+        config,
+      );
+      for (let token = 0; token < maximumLength; token += 1) {
+        const wordId = encoded.WordIds[token];
+        if (wordId !== 0) {
+          features.push(wordId);
+          characters.push(
+            encoded.CharacterIds.slice(
+              token * config.CharacterNgramLimit,
+              (token + 1) * config.CharacterNgramLimit,
+            ),
+          );
+        }
+      }
+    }
+    const selectedWords = features.slice(-maximumLength);
+    const selectedCharacters = characters.slice(-maximumLength);
+    const missing = maximumLength - selectedWords.length;
+    return {
+      WordIds: [...new Array(missing).fill(0), ...selectedWords],
+      CharacterIds: [
+        ...new Array(missing * config.CharacterNgramLimit).fill(0),
+        ...selectedCharacters.flat(),
+      ],
+    };
+  }
+
+  static CharacterNgramIds(token, config) {
+    const characters = Array.from(`<${token}>`);
+    const result = [];
+    const seen = new Set();
+    for (const size of [3, 4, 5]) {
+      for (let start = 0; start + size <= characters.length; start += 1) {
+        const bucket = CARE.HashBucket(
+          characters.slice(start, start + size).join(""),
+          config.CharacterVocabularySize,
+        );
+        if (!seen.has(bucket)) {
+          seen.add(bucket);
+          result.push(bucket);
+          if (result.length === config.CharacterNgramLimit) {
+            return result;
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  static HashBucket(value, bucketCount) {
+    let hash = 2166136261;
+    for (const byte of new TextEncoder().encode(value)) {
+      hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+    }
+    return 1 + (hash % (bucketCount - 1));
   }
 
   ToInt64Tensor(values, dimensions) {

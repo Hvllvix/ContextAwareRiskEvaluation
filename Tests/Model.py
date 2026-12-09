@@ -10,42 +10,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Packages" / "Pytho
 
 from CARE.Inference import CARE
 from CARE.Model import CAREModel
-
-
-class TinyEncoder(torch.nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.config = types.SimpleNamespace(hidden_size=8)
-        self.embedding = torch.nn.Embedding(64, 8)
-
-    def forward(self, input_ids, attention_mask):
-        hidden = self.embedding(input_ids) * attention_mask.unsqueeze(-1)
-        return types.SimpleNamespace(last_hidden_state=hidden)
-
-
-class FakeTokenizer:
-    sep_token = "[SEP]"
-    pad_token_id = 0
-
-    def __call__(self, prompts, max_length, **_kwargs):
-        self.prompts = getattr(self, "prompts", []) + prompts
-        self.calls = getattr(self, "calls", []) + [
-            {"prompts": list(prompts), "max_length": max_length}
-        ]
-        return {
-            "input_ids": np.zeros((len(prompts), max_length), dtype=np.int64),
-            "attention_mask": np.ones((len(prompts), max_length), dtype=np.int64),
-        }
-
+from CARE.Tokenizer import (
+    CharacterNgramLimit,
+    CharacterVocabularySize,
+    HashBucket,
+    Tokenize,
+    TokenizeContext,
+    TurnSeparatorId,
+    WordVocabularySize,
+)
 
 class FakeSession:
     Names = ("Harm", "Categories", "Severity", "Targeted", "Escalation")
 
     def run(self, _, inputs):
         self.inputs = inputs
-        batch_size = inputs["input_ids"].shape[0]
-        if inputs["input_ids"].shape[1] != 5:
-            raise AssertionError("inference must encode five head prompts")
+        batch_size = inputs["message_word_ids"].shape[0]
         return [
             np.zeros(batch_size, dtype=np.float32),
             np.zeros((batch_size, 7), dtype=np.float32),
@@ -59,10 +39,62 @@ class FakeSession:
 
 
 class CAREModelTests(unittest.TestCase):
-    def test_forward_and_loss_support_missing_severity_labels(self):
-        model = CAREModel(TinyEncoder())
-        input_ids = torch.randint(0, 64, (2, 5, 6))
-        outputs = model(input_ids, torch.ones_like(input_ids))
+    @classmethod
+    def setUpClass(cls):
+        cls.OriginalTorchThreads = torch.get_num_threads()
+        torch.set_num_threads(1)
+
+    @classmethod
+    def tearDownClass(cls):
+        torch.set_num_threads(cls.OriginalTorchThreads)
+
+    def test_hash_tokenization_is_deterministic_and_character_aware(self):
+        word_ids, character_ids = Tokenize("HÄRM!", 8)
+        self.assertEqual(len(word_ids), 1)
+        self.assertEqual(len(character_ids), 1)
+        self.assertEqual(word_ids, [28115])
+        self.assertEqual(
+            character_ids[0],
+            [
+                44745,
+                59746,
+                3790,
+                48500,
+                32642,
+                17699,
+                52375,
+                57031,
+                28389,
+                23878,
+                47459,
+                800,
+            ],
+        )
+        self.assertTrue(all(0 < value < CharacterVocabularySize for value in character_ids[0]))
+        self.assertLessEqual(len(character_ids[0]), CharacterNgramLimit)
+
+    def test_context_tokenization_keeps_turn_boundaries_and_current_message(self):
+        word_ids, character_ids = TokenizeContext(["earlier"], "current", 8)
+        self.assertIn(TurnSeparatorId, word_ids)
+        self.assertEqual(len(word_ids), len(character_ids))
+        self.assertEqual(word_ids[-1], HashBucket("current", WordVocabularySize - 1))
+
+    def test_forward_and_loss_support_missing_labels(self):
+        model = CAREModel()
+        message_words = torch.randint(1, 100, (2, 8))
+        message_characters = torch.randint(
+            0, 100, (2, 8, CharacterNgramLimit)
+        )
+        context_words = torch.randint(1, 100, (2, 12))
+        context_characters = torch.randint(
+            0, 100, (2, 12, CharacterNgramLimit)
+        )
+        outputs = model(
+            message_words,
+            message_characters,
+            context_words,
+            context_characters,
+        )
         labels = {
             "Harm": torch.tensor([1.0, 0.0]),
             "Categories": torch.zeros((2, 7)),
@@ -76,10 +108,10 @@ class CAREModelTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(losses["Loss"]))
         losses["Loss"].backward()
 
-    def test_python_inference_matches_output_schema(self):
-        tokenizer = FakeTokenizer()
-        care = CARE(FakeSession(), tokenizer)
-        result = care.Score("sample message")
+    def test_python_inference_preserves_schema_and_context_features(self):
+        session = FakeSession()
+        care = CARE(session)
+        result = care.Score("sample message", context=["prior turn"])
 
         self.assertEqual(
             set(result),
@@ -96,26 +128,27 @@ class CAREModelTests(unittest.TestCase):
         )
         self.assertEqual(len(result["Categories"]), 7)
         self.assertIsNone(result["Categories"]["Doxxing"])
+        self.assertEqual(session.inputs["message_word_ids"].shape, (1, 128))
         self.assertEqual(
-            [call["max_length"] for call in tokenizer.calls],
-            [256, 512],
+            session.inputs["message_character_ids"].shape, (1, 128, 16)
         )
-        self.assertEqual(len(tokenizer.prompts), 5)
+        self.assertEqual(session.inputs["context_word_ids"].shape, (1, 256))
+        self.assertEqual(
+            session.inputs["context_character_ids"].shape, (1, 256, 16)
+        )
+        self.assertIn(TurnSeparatorId, session.inputs["context_word_ids"])
 
-    def test_batch_inference_keeps_head_and_context_shapes(self):
-        tokenizer = FakeTokenizer()
+    def test_batch_inference_builds_aligned_message_and_context_batches(self):
         session = FakeSession()
-        care = CARE(session, tokenizer)
+        care = CARE(session)
         results = care.ScoreBatch(["first", "second"], [[], ["prior turn"]])
 
         self.assertEqual(len(results), 2)
-        self.assertEqual(len(tokenizer.prompts), 10)
+        self.assertEqual(session.inputs["message_word_ids"].shape, (2, 128))
+        self.assertEqual(session.inputs["context_word_ids"].shape, (2, 256))
         self.assertEqual(
-            [call["max_length"] for call in tokenizer.calls],
-            [256, 512],
+            session.inputs["context_character_ids"].shape, (2, 256, 16)
         )
-        self.assertIn("[ESC] prior turn [SEP] second", tokenizer.calls[1]["prompts"])
-        self.assertEqual(session.inputs["input_ids"].shape, (2, 5, 512))
 
 
 if __name__ == "__main__":

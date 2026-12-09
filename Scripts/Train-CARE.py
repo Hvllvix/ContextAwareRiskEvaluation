@@ -1,9 +1,9 @@
 import argparse
 import json
 import math
-import os
 import random
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -16,9 +16,9 @@ from torch.optim import AdamW
 Root = Path(__file__).resolve().parents[1]
 DefaultDataRoot = Root / "Data" / "Processed"
 DefaultOutputRoot = Root / "Models" / "Checkpoints" / "CARE-Model-v1"
-BaseModel = "answerdotai/ModernBERT-base"
-Markers = ("[HARM]", "[CAT]", "[SEV]", "[TGT]", "[ESC]")
 HeadNames = ("Harm", "Categories", "Severity", "Targeted", "Escalation")
+MaxMessageLength = 128
+MaxContextLength = 256
 CategoryNames = (
     "Harassment",
     "Threat",
@@ -30,69 +30,55 @@ CategoryNames = (
 )
 
 
-def ReadBatches(path, batch_size, shuffle):
+def ReadBatches(path, batch_size, shuffle, max_rows=0, seed=None):
     with pa.memory_map(str(path), "r") as source:
         reader = ipc.open_file(source)
         batch_indices = list(range(reader.num_record_batches))
+        rng = random.Random(seed) if seed is not None else random
         if shuffle:
-            random.shuffle(batch_indices)
+            rng.shuffle(batch_indices)
+        emitted_rows = 0
         for batch_index in batch_indices:
             record_batch = reader.get_batch(batch_index)
             for start in range(0, record_batch.num_rows, batch_size):
                 rows = record_batch.slice(start, batch_size).to_pylist()
                 if shuffle:
-                    random.shuffle(rows)
+                    rng.shuffle(rows)
+                if max_rows:
+                    rows = rows[: max_rows - emitted_rows]
                 if rows:
                     yield rows
+                    emitted_rows += len(rows)
+                    if max_rows and emitted_rows >= max_rows:
+                        return
 
 
-def CountRows(path):
+def CountRows(path, max_rows=0):
     with pa.memory_map(str(path), "r") as source:
         reader = ipc.open_file(source)
-        return sum(reader.get_batch(index).num_rows for index in range(reader.num_record_batches))
+        row_count = sum(
+            reader.get_batch(index).num_rows
+            for index in range(reader.num_record_batches)
+        )
+    return min(row_count, max_rows) if max_rows else row_count
 
 
-def NumpyTokens(tokenizer, prompts, max_length):
-    encoded = tokenizer(
-        prompts,
-        max_length=max_length,
-        padding=True,
-        truncation=True,
-        return_tensors="np",
-    )
-    return encoded["input_ids"], encoded["attention_mask"]
+def BuildBatch(rows, device):
+    from CARE.Tokenizer import PadFeatures, Tokenize, TokenizeContext
 
-
-def BuildBatch(rows, tokenizer, device):
-    texts = [row["Text"] for row in rows]
-    contexts = [row.get("Context") or [] for row in rows]
-    single_prompts = [
-        f"{marker} {text}"
-        for text in texts
-        for marker in Markers[:4]
+    message_features = [
+        Tokenize(row["Text"], MaxMessageLength) for row in rows
     ]
-    separator = tokenizer.sep_token or "[SEP]"
-    context_prompts = [
-        f"{Markers[4]} {f' {separator} '.join([*context[-3:], text])}"
-        for text, context in zip(texts, contexts)
+    context_features = [
+        TokenizeContext(row.get("Context") or [], row["Text"], MaxContextLength)
+        for row in rows
     ]
-    single_ids, single_masks = NumpyTokens(tokenizer, single_prompts, 256)
-    context_ids, context_masks = NumpyTokens(tokenizer, context_prompts, 512)
-    sequence_length = max(single_ids.shape[1], context_ids.shape[1])
-    padding_id = tokenizer.pad_token_id or 0
-    batch_size = len(rows)
-    input_ids = np.full((batch_size, 5, sequence_length), padding_id, dtype=np.int64)
-    attention_mask = np.zeros_like(input_ids)
-    input_ids[:, :4, : single_ids.shape[1]] = single_ids.reshape(
-        batch_size, 4, single_ids.shape[1]
+    message_word_ids, message_character_ids = PadFeatures(
+        message_features, MaxMessageLength
     )
-    attention_mask[:, :4, : single_masks.shape[1]] = single_masks.reshape(
-        batch_size, 4, single_masks.shape[1]
+    context_word_ids, context_character_ids = PadFeatures(
+        context_features, MaxContextLength
     )
-    input_ids[:, 4, : context_ids.shape[1]] = context_ids
-    attention_mask[:, 4, : context_masks.shape[1]] = context_masks
-    marker_positions = np.ones((batch_size, 5), dtype=np.int64)
-
     labels = {
         "Harm": np.asarray(
             [np.nan if row["Harm"] is None else row["Harm"] for row in rows],
@@ -133,9 +119,10 @@ def BuildBatch(rows, tokenizer, device):
         ),
     }
     inputs = {
-        "input_ids": torch.as_tensor(input_ids, device=device),
-        "attention_mask": torch.as_tensor(attention_mask, device=device),
-        "marker_positions": torch.as_tensor(marker_positions, device=device),
+        "message_word_ids": torch.as_tensor(message_word_ids, device=device),
+        "message_character_ids": torch.as_tensor(message_character_ids, device=device),
+        "context_word_ids": torch.as_tensor(context_word_ids, device=device),
+        "context_character_ids": torch.as_tensor(context_character_ids, device=device),
     }
     tensor_labels = {
         name: torch.as_tensor(value, device=device)
@@ -144,13 +131,19 @@ def BuildBatch(rows, tokenizer, device):
     return inputs, tensor_labels
 
 
-def CollectValidation(Model, Tokenizer, path, device, batch_size):
+def CollectValidation(Model, path, device, batch_size, max_rows=0):
     outputs_by_head = {name: [] for name in HeadNames}
     labels_by_head = {name: [] for name in HeadNames}
     Model.eval()
     with torch.inference_mode():
-        for rows in ReadBatches(path, batch_size, shuffle=False):
-            inputs, labels = BuildBatch(rows, Tokenizer, device)
+        for rows in ReadBatches(
+            path,
+            batch_size,
+            shuffle=bool(max_rows),
+            max_rows=max_rows,
+            seed=42 if max_rows else None,
+        ):
+            inputs, labels = BuildBatch(rows, device)
             outputs = Model(**inputs)
             for name in HeadNames:
                 outputs_by_head[name].append(outputs[name].float().cpu().numpy())
@@ -202,7 +195,6 @@ def MakeScheduler(optimizer, total_steps, warmup_fraction=0.1):
 
 def TrainModel(
     model,
-    tokenizer,
     train_path,
     validation_path,
     output_root,
@@ -210,69 +202,115 @@ def TrainModel(
     epochs,
     batch_size,
     accumulation_steps,
+    max_train_rows,
+    max_validation_rows,
+    max_training_minutes,
 ):
     model.to(device)
     output_root.mkdir(parents=True, exist_ok=True)
-    training_rows = CountRows(train_path)
+    training_rows = CountRows(train_path, max_train_rows)
+    if training_rows == 0:
+        raise ValueError("the training split contains no rows")
     steps_per_epoch = math.ceil(training_rows / batch_size / accumulation_steps)
-    optimizer = AdamW(
-        [
-            {"params": model.Encoder.parameters(), "lr": 1e-5},
-            {
-                "params": [
-                    parameter
-                    for name, parameter in model.named_parameters()
-                    if not name.startswith("Encoder.")
-                ],
-                "lr": 2e-5,
-            },
-        ],
-        weight_decay=0.01,
-    )
+    optimizer = AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
     scheduler = MakeScheduler(optimizer, steps_per_epoch * epochs)
     use_bfloat16 = torch.cuda.is_bf16_supported()
+    use_float16 = not use_bfloat16
+    gradient_scaler = torch.cuda.amp.GradScaler(enabled=use_float16)
     best_auc = float("-inf")
     patience = 2
     stale_epochs = 0
     optimizer_steps = 0
+    training_started = time.perf_counter()
+    time_limit_seconds = max_training_minutes * 60
+    rows_processed = 0
 
     for epoch in range(epochs):
-        model.Encoder.requires_grad_(epoch > 0)
+        if time_limit_seconds and time.perf_counter() - training_started >= time_limit_seconds:
+            break
         model.train()
         optimizer.zero_grad(set_to_none=True)
         running_loss = 0.0
         batch_count = 0
+        epoch_started = time.perf_counter()
+        time_limit_reached = False
         for batch_index, rows in enumerate(
-            ReadBatches(train_path, batch_size, shuffle=True)
+            ReadBatches(
+                train_path,
+                batch_size,
+                shuffle=True,
+                max_rows=max_train_rows,
+            )
         ):
-            inputs, labels = BuildBatch(rows, tokenizer, device)
+            if (
+                time_limit_seconds
+                and time.perf_counter() - training_started >= time_limit_seconds
+            ):
+                time_limit_reached = True
+                break
+            inputs, labels = BuildBatch(rows, device)
+            rows_processed += len(rows)
             with torch.autocast(
                 device_type="cuda",
-                dtype=torch.bfloat16,
-                enabled=use_bfloat16,
+                dtype=torch.bfloat16 if use_bfloat16 else torch.float16,
             ):
                 outputs = model(**inputs)
                 losses = model.compute_loss(outputs, labels)
                 loss = losses["Loss"] / accumulation_steps
-            loss.backward()
+            gradient_scaler.scale(loss).backward()
             running_loss += float(losses["Loss"].detach().float().cpu())
             batch_count += 1
             if (batch_index + 1) % accumulation_steps == 0:
+                gradient_scaler.unscale_(optimizer)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-                optimizer.step()
-                scheduler.step()
+                previous_scale = gradient_scaler.get_scale()
+                gradient_scaler.step(optimizer)
+                gradient_scaler.update()
+                if gradient_scaler.get_scale() >= previous_scale:
+                    scheduler.step()
+                    optimizer_steps += 1
                 optimizer.zero_grad(set_to_none=True)
-                optimizer_steps += 1
+            if (batch_index + 1) % 100 == 0:
+                elapsed = time.perf_counter() - epoch_started
+                total_batches = math.ceil(training_rows / batch_size)
+                seconds_per_batch = elapsed / max(1, batch_index + 1)
+                remaining_seconds = seconds_per_batch * max(
+                    0, total_batches - batch_index - 1
+                )
+                print(
+                    json.dumps(
+                        {
+                            "Epoch": epoch + 1,
+                            "Batch": batch_index + 1,
+                            "EstimatedBatches": total_batches,
+                            "ElapsedSeconds": round(elapsed, 1),
+                            "EstimatedEpochSecondsRemaining": round(
+                                remaining_seconds, 1
+                            ),
+                        }
+                    ),
+                    flush=True,
+                )
 
         if batch_count % accumulation_steps:
+            gradient_scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-            optimizer.step()
-            scheduler.step()
+            previous_scale = gradient_scaler.get_scale()
+            gradient_scaler.step(optimizer)
+            gradient_scaler.update()
+            if gradient_scaler.get_scale() >= previous_scale:
+                scheduler.step()
+                optimizer_steps += 1
             optimizer.zero_grad(set_to_none=True)
-            optimizer_steps += 1
 
+        if batch_count == 0:
+            break
         validation_outputs, validation_labels = CollectValidation(
-            model, tokenizer, validation_path, device, batch_size
+            model,
+            validation_path,
+            device,
+            batch_size,
+            max_rows=max_validation_rows,
         )
         validation_auc = MacroAUC(validation_outputs, validation_labels)
         average_loss = running_loss / max(1, batch_count)
@@ -284,6 +322,8 @@ def TrainModel(
                     "ValidationMacroAUC": validation_auc,
                     "OptimizerSteps": optimizer_steps,
                     "LearningRate": scheduler.get_last_lr(),
+                    "EpochElapsedSeconds": round(time.perf_counter() - epoch_started, 1),
+                    "TimeLimitReached": time_limit_reached,
                 }
             )
         )
@@ -295,22 +335,42 @@ def TrainModel(
             stale_epochs += 1
             if stale_epochs >= patience:
                 break
+        if time_limit_reached:
+            break
 
     if not (output_root / "pytorch_model.pt").is_file():
         raise RuntimeError("training finished without saving a best checkpoint")
     model.load_state_dict(
         torch.load(output_root / "pytorch_model.pt", map_location=device, weights_only=True)
     )
-    tokenizer.save_pretrained(output_root)
-    return model, best_auc
+    training_summary = {
+        "RequestedEpochs": epochs,
+        "MaxTrainRowsPerEpoch": max_train_rows or None,
+        "MaxValidationRows": max_validation_rows or None,
+        "RowsProcessed": rows_processed,
+        "OptimizerSteps": optimizer_steps,
+        "ElapsedSeconds": round(time.perf_counter() - training_started, 1),
+        "MaxTrainingMinutes": max_training_minutes or None,
+    }
+    return model, best_auc, training_summary
 
 
-def CalibrateAndExport(model, tokenizer, validation_path, output_root, device, batch_size):
+def CalibrateAndExport(
+    model,
+    validation_path,
+    output_root,
+    device,
+    batch_size,
+    max_validation_rows,
+):
     from onnxruntime import InferenceSession
-    from onnxruntime.quantization import QuantType, quantize_dynamic
     from CARE.Calibration import FitTemperature, SupportedCategoryNames
     validation_logits, validation_labels = CollectValidation(
-        model, tokenizer, validation_path, device, batch_size
+        model,
+        validation_path,
+        device,
+        batch_size,
+        max_rows=max_validation_rows,
     )
     severity_labels = validation_labels["Severity"]
     severity_targets = np.stack(
@@ -332,13 +392,15 @@ def CalibrateAndExport(model, tokenizer, validation_path, output_root, device, b
     (output_root / "Model-Config.json").write_text(
         json.dumps(
             {
-                "ModelVersion": "CARE-Model-v1.0-int8",
-                "BaseModel": BaseModel,
+                "ModelVersion": "CARE-Model-v2.0-char-gru-fp32",
+                "Architecture": "CharacterNgramBiGRU",
+                "WordVocabularySize": 32768,
+                "CharacterVocabularySize": 65536,
+                "CharacterNgramLimit": 16,
                 "Categories": list(CategoryNames),
                 "SupportedCategories": list(SupportedCategoryNames),
-                "Markers": list(Markers),
-                "MaxMessageLength": 256,
-                "MaxContextLength": 512,
+                "MaxMessageLength": MaxMessageLength,
+                "MaxContextLength": MaxContextLength,
                 "EscalationSupervision": "weak CAD thread-order labels",
                 "DefaultThresholds": {"Review": 0.5, "AutoBlock": None},
             },
@@ -352,181 +414,78 @@ def CalibrateAndExport(model, tokenizer, validation_path, output_root, device, b
             super().__init__()
             self.WrappedModel = wrapped_model
 
-        def forward(self, input_ids, attention_mask, marker_positions):
-            outputs = self.WrappedModel(input_ids, attention_mask, marker_positions)
+        def forward(
+            self,
+            message_word_ids,
+            message_character_ids,
+            context_word_ids,
+            context_character_ids,
+        ):
+            outputs = self.WrappedModel(
+                message_word_ids,
+                message_character_ids,
+                context_word_ids,
+                context_character_ids,
+            )
             return tuple(outputs[name] for name in HeadNames)
 
     model.eval()
-    sample_rows = next(ReadBatches(validation_path, min(batch_size, 2), shuffle=False))
-    sample_inputs, _ = BuildBatch(sample_rows, tokenizer, device)
-    fp32_path = output_root / "model.fp32.onnx"
+    export_model = ExportWrapper(model).eval()
+    sample_rows = next(
+        ReadBatches(validation_path, 1, shuffle=False)
+    )
+    sample_inputs, _ = BuildBatch(sample_rows, device)
+    model_path = output_root / "model.onnx"
+    input_names = list(sample_inputs)
+    output_names = list(HeadNames)
+    dynamic_axes = {
+        "message_word_ids": {0: "batch", 1: "message_length"},
+        "message_character_ids": {0: "batch", 1: "message_length"},
+        "context_word_ids": {0: "batch", 1: "context_length"},
+        "context_character_ids": {0: "batch", 1: "context_length"},
+        **{name: {0: "batch"} for name in HeadNames},
+    }
     torch.onnx.export(
-        ExportWrapper(model),
-        (
-            sample_inputs["input_ids"],
-            sample_inputs["attention_mask"],
-            sample_inputs["marker_positions"],
-        ),
-        fp32_path,
-        input_names=["input_ids", "attention_mask", "marker_positions"],
-        output_names=list(HeadNames),
-        dynamic_axes={
-            "input_ids": {0: "batch", 2: "sequence"},
-            "attention_mask": {0: "batch", 2: "sequence"},
-            "marker_positions": {0: "batch"},
-            **{name: {0: "batch"} for name in HeadNames},
-        },
+        export_model,
+        tuple(sample_inputs[name] for name in input_names),
+        model_path,
+        input_names=input_names,
+        output_names=output_names,
+        dynamic_axes=dynamic_axes,
         opset_version=17,
         dynamo=False,
     )
-    quantized_path = output_root / "model.onnx"
-    quantize_dynamic(
-        str(fp32_path),
-        str(quantized_path),
-        weight_type=QuantType.QInt8,
-    )
 
     cpu_session = InferenceSession(
-        str(quantized_path), providers=["CPUExecutionProvider"]
+        str(model_path), providers=["CPUExecutionProvider"]
     )
-    torch_outputs = ExportWrapper(model)(
-        sample_inputs["input_ids"],
-        sample_inputs["attention_mask"],
-        sample_inputs["marker_positions"],
+    torch_outputs = export_model(
+        *(sample_inputs[name] for name in input_names)
     )
     numpy_inputs = {
         name: value.detach().cpu().numpy()
         for name, value in sample_inputs.items()
     }
-    onnx_outputs = cpu_session.run(list(HeadNames), numpy_inputs)
+    onnx_outputs = cpu_session.run(output_names, numpy_inputs)
     differences = {}
     for name, torch_output, onnx_output in zip(HeadNames, torch_outputs, onnx_outputs):
         torch_array = torch_output.detach().cpu().numpy()
         np.testing.assert_allclose(
-            torch_array, onnx_output, rtol=0.15, atol=0.2, err_msg=name
+            torch_array, onnx_output, rtol=1e-3, atol=1e-4, err_msg=name
         )
         differences[name] = float(np.max(np.abs(torch_array - onnx_output)))
-    print("Quantized ONNX smoke test passed:", differences)
-    tokenizer.save_pretrained(output_root)
+    print("ONNX parity smoke test passed:", differences)
     return temperatures
 
 
-def RunBaselineEvaluation(test_path, output_path, device, batch_size):
-    from sklearn.metrics import average_precision_score, roc_auc_score
-    from transformers import AutoModelForSequenceClassification, AutoTokenizer
-
-    baseline_models = (
-        "unitary/toxic-bert",
-        "ibm-granite/granite-guardian-hap-38m",
-    )
-    targets = []
-    for rows in ReadBatches(test_path, batch_size, shuffle=False):
-        targets.extend(
-            np.nan if row["Harm"] is None else float(row["Harm"])
-            for row in rows
-        )
-    target_values = np.asarray(targets, dtype=np.float32)
-    target_mask = np.isfinite(target_values)
-    binary_targets = (target_values[target_mask] >= 0.5).astype(np.int32)
-    if np.unique(binary_targets).size != 2:
-        raise ValueError("the test split needs positive and negative Harm labels for baselines")
-
-    results = {}
-    for model_name in baseline_models:
-        tokenizer = AutoTokenizer.from_pretrained(model_name)
-        model = AutoModelForSequenceClassification.from_pretrained(model_name)
-        model.to(device)
-        model.eval()
-        labels = model.config.id2label
-        labels = {
-            int(index): str(label).lower()
-            for index, label in labels.items()
-        }
-        positive_indices = [
-            index
-            for index, label in labels.items()
-            if any(word in label for word in ("toxic", "hate", "abuse", "harm", "unsafe"))
-            and not any(word in label for word in ("non", "not", "safe", "benign"))
-        ]
-        if not positive_indices and model.config.num_labels == 2:
-            negative_indices = [
-                index
-                for index, label in labels.items()
-                if any(word in label for word in ("non", "not", "safe", "benign"))
-            ]
-            if len(negative_indices) == 1:
-                positive_indices = [
-                    index for index in labels if index != negative_indices[0]
-                ]
-            elif set(labels.values()) == {"label_0", "label_1"}:
-                positive_indices = [1]
-        if not positive_indices:
-            raise ValueError(
-                f"cannot identify a positive class in {model_name}: {labels}"
-            )
-
-        model_scores = []
-        with torch.inference_mode():
-            for rows in ReadBatches(test_path, batch_size, shuffle=False):
-                texts = [row["Text"] for row in rows]
-                encoded = tokenizer(
-                    texts,
-                    padding=True,
-                    truncation=True,
-                    max_length=256,
-                    return_tensors="pt",
-                )
-                encoded = {
-                    name: value.to(device) for name, value in encoded.items()
-                }
-                logits = model(**encoded).logits.float()
-                if (
-                    model.config.problem_type == "multi_label_classification"
-                    or (model.config.num_labels > 2 and model_name == "unitary/toxic-bert")
-                ):
-                    probabilities = torch.sigmoid(logits)
-                else:
-                    probabilities = torch.softmax(logits, dim=-1)
-                model_scores.extend(
-                    probabilities[:, positive_indices].max(dim=-1).values.cpu().tolist()
-                )
-        scores = np.asarray(model_scores, dtype=np.float32)[target_mask]
-        results[model_name] = {
-            "Rows": int(target_mask.sum()),
-            "AUCROC": float(roc_auc_score(binary_targets, scores)),
-            "AUCPR": float(average_precision_score(binary_targets, scores)),
-            "ProbabilityThreshold": 0.5,
-            "F1": float(
-                2
-                * np.sum((scores >= 0.5) & (binary_targets == 1))
-                / max(
-                    1,
-                    np.sum(scores >= 0.5) + np.sum(binary_targets == 1),
-                )
-            ),
-            "PositiveLabels": [labels[index] for index in positive_indices],
-        }
-        del model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-
-    report = {"Status": "complete", "Models": results}
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    return report
-
-
-def WriteBaselineStatus(output_root, status, detail=None):
+def WriteBaselineStatus(output_root):
     output_root.mkdir(parents=True, exist_ok=True)
     (output_root / "Baselines.json").write_text(
         json.dumps(
             {
-                "Status": status,
-                "Detail": detail,
-                "Models": [
-                    "unitary/toxic-bert",
-                    "ibm-granite/granite-guardian-hap-38m",
-                ],
+                "Status": "not_run",
+                "Detail": "This training recipe does not download external pretrained models.",
+                "Models": [],
             },
             indent=2,
         ),
@@ -535,26 +494,33 @@ def WriteBaselineStatus(output_root, status, detail=None):
 
 
 def Main():
-    parser = argparse.ArgumentParser(description="Train and export CARE on a CUDA GPU.")
+    parser = argparse.ArgumentParser(
+        description="Train and export the compact CARE BiGRU on a CUDA GPU."
+    )
     parser.add_argument("--data-root", type=Path, default=DefaultDataRoot)
     parser.add_argument("--output-root", type=Path, default=DefaultOutputRoot)
-    parser.add_argument("--epochs", type=int, default=5)
-    parser.add_argument("--batch-size", type=int, default=4)
-    parser.add_argument("--gradient-accumulation", type=int, default=8)
-    parser.add_argument("--run-baselines", action="store_true")
+    parser.add_argument("--epochs", type=int, default=3)
+    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--gradient-accumulation", type=int, default=1)
+    parser.add_argument("--max-train-rows", type=int, default=0)
+    parser.add_argument("--max-validation-rows", type=int, default=0)
+    parser.add_argument("--max-training-minutes", type=float, default=0)
     args = parser.parse_args()
     if args.epochs < 1 or args.batch_size < 1 or args.gradient_accumulation < 1:
         parser.error("epochs, batch-size, and gradient-accumulation must be positive")
+    if (
+        args.max_train_rows < 0
+        or args.max_validation_rows < 0
+        or not math.isfinite(args.max_training_minutes)
+        or args.max_training_minutes < 0
+    ):
+        parser.error("training limits must be zero (unlimited) or positive")
 
     if not torch.cuda.is_available():
-        WriteBaselineStatus(
-            args.output_root,
-            "not_run",
-            "CUDA is unavailable; run the Modeling notebook on a GPU host.",
-        )
+        WriteBaselineStatus(args.output_root)
         print(
-            "Training/export skipped: this interpreter has no CUDA GPU. "
-            "No model weights or evaluation claims were created."
+            "Training/export skipped: this interpreter has no CUDA GPU. No model "
+            "weights or evaluation claims were created."
         )
         return
 
@@ -568,36 +534,20 @@ def Main():
     ]
     if missing:
         raise FileNotFoundError(f"run the preprocessing notebook first; missing files: {missing}")
-    if args.run_baselines or os.environ.get("CARE_RUN_BASELINES") == "1":
-        baseline_report = RunBaselineEvaluation(
-            test_path,
-            args.output_root / "Baselines.json",
-            torch.device("cuda"),
-            args.batch_size,
-        )
-        print(json.dumps(baseline_report, indent=2))
-    else:
-        WriteBaselineStatus(args.output_root, "not_run", "CARE_RUN_BASELINES was not enabled.")
+    if CountRows(validation_path, args.max_validation_rows) == 0:
+        raise ValueError("the validation split contains no rows")
 
     random.seed(42)
     np.random.seed(42)
     torch.manual_seed(42)
     torch.cuda.manual_seed_all(42)
     sys.path.insert(0, str(Root / "Packages" / "Python"))
-    from transformers import AutoTokenizer
     from CARE.Model import CAREModel
 
-    tokenizer = AutoTokenizer.from_pretrained(BaseModel)
-    tokenizer.add_special_tokens({"additional_special_tokens": list(Markers)})
-    model = CAREModel.from_pretrained(
-        BaseModel,
-        category_count=len(CategoryNames),
-        vocabulary_size=len(tokenizer),
-    )
+    model = CAREModel(category_count=len(CategoryNames))
     device = torch.device("cuda")
-    model, best_auc = TrainModel(
+    model, best_auc, training_summary = TrainModel(
         model,
-        tokenizer,
         train_path,
         validation_path,
         args.output_root,
@@ -605,22 +555,35 @@ def Main():
         args.epochs,
         args.batch_size,
         args.gradient_accumulation,
+        args.max_train_rows,
+        args.max_validation_rows,
+        args.max_training_minutes,
     )
     temperatures = CalibrateAndExport(
         model,
-        tokenizer,
         validation_path,
         args.output_root,
         device,
         args.batch_size,
+        args.max_validation_rows,
     )
+    training_summary["BestValidationMacroAUC"] = best_auc
+    (args.output_root / "Training-Run.json").write_text(
+        json.dumps(training_summary, indent=2),
+        encoding="utf-8",
+    )
+    WriteBaselineStatus(args.output_root)
     print(
         json.dumps(
             {
                 "BestValidationMacroAUC": best_auc,
+                "TrainingSummary": training_summary,
                 "Temperatures": temperatures,
                 "Checkpoint": str(args.output_root),
                 "TestData": str(test_path),
+                "MaxTrainRows": args.max_train_rows or None,
+                "MaxValidationRows": args.max_validation_rows or None,
+                "MaxTrainingMinutes": args.max_training_minutes or None,
             },
             indent=2,
         )

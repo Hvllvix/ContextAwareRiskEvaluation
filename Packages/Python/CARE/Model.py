@@ -4,77 +4,150 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .Tokenizer import (
+    CharacterNgramLimit,
+    CharacterVocabularySize,
+    WordVocabularySize,
+)
+
+
+class CharacterAwareEncoder(nn.Module):
+    def __init__(
+        self,
+        embedding_size: int = 48,
+        character_embedding_size: int = 24,
+        hidden_size: int = 64,
+        dropout: float = 0.2,
+    ) -> None:
+        super().__init__()
+        self.WordEmbedding = nn.Embedding(
+            WordVocabularySize, embedding_size, padding_idx=0
+        )
+        self.CharacterEmbedding = nn.Embedding(
+            CharacterVocabularySize, character_embedding_size, padding_idx=0
+        )
+        self.InputProjection = nn.Linear(
+            embedding_size + character_embedding_size, embedding_size
+        )
+        self.InputNorm = nn.LayerNorm(embedding_size)
+        self.InputDropout = nn.Dropout(dropout)
+        self.Recurrent = nn.GRU(
+            embedding_size,
+            hidden_size,
+            batch_first=True,
+            bidirectional=True,
+        )
+        self.Attention = nn.Linear(hidden_size * 2, 1)
+        self.OutputProjection = nn.Sequential(
+            nn.Linear(hidden_size * 4, hidden_size * 2),
+            nn.GELU(),
+            nn.LayerNorm(hidden_size * 2),
+            nn.Dropout(dropout),
+        )
+
+    def forward(
+        self, word_ids: torch.Tensor, character_ids: torch.Tensor
+    ) -> torch.Tensor:
+        mask = word_ids.ne(0)
+        word_embeddings = self.WordEmbedding(word_ids)
+        character_embeddings = self.CharacterEmbedding(character_ids)
+        character_mask = character_ids.ne(0).unsqueeze(-1)
+        character_sum = (character_embeddings * character_mask).sum(dim=-2)
+        character_count = character_mask.sum(dim=-2).clamp_min(1)
+        character_mean = character_sum / character_count
+        combined = torch.cat((word_embeddings, character_mean), dim=-1)
+        embedded = self.InputDropout(
+            self.InputNorm(F.gelu(self.InputProjection(combined)))
+        )
+        recurrent, _ = self.Recurrent(embedded)
+
+        attention_scores = self.Attention(recurrent).squeeze(-1)
+        attention_scores = attention_scores.masked_fill(~mask, -1e4)
+        attention_weights = torch.softmax(attention_scores, dim=-1)
+        attended = torch.sum(recurrent * attention_weights.unsqueeze(-1), dim=1)
+
+        max_pooled = recurrent.masked_fill(~mask.unsqueeze(-1), -1e4).amax(dim=1)
+        return self.OutputProjection(torch.cat((attended, max_pooled), dim=-1))
+
 
 class CAREModel(nn.Module):
-    """Five-head CARE classifier with one batched encoder invocation."""
+    """Compact shared BiGRU with character n-grams and context-aware risk heads."""
 
     HeadNames = ("Harm", "Categories", "Severity", "Targeted", "Escalation")
 
-    def __init__(self, encoder: nn.Module, category_count: int = 7) -> None:
+    def __init__(self, category_count: int = 7) -> None:
         super().__init__()
-        hidden_size = getattr(encoder.config, "hidden_size", None)
-        if not isinstance(hidden_size, int) or hidden_size <= 0:
-            raise ValueError("encoder.config.hidden_size must be a positive integer")
         if category_count <= 0:
             raise ValueError("category_count must be positive")
 
-        self.Encoder = encoder
-        self.CategoryCount = category_count
-        self.HarmHead = nn.Linear(hidden_size, 1)
-        self.CategoryHead = nn.Linear(hidden_size, category_count)
-        self.SeverityScore = nn.Linear(hidden_size, 1)
+        self.Encoder = CharacterAwareEncoder()
+        representation_size = 128
+        self.HarmHead = nn.Linear(representation_size, 1)
+        self.CategoryHead = nn.Linear(representation_size, category_count)
+        self.SeverityScore = nn.Linear(representation_size, 1)
         self.SeverityBaseThreshold = nn.Parameter(torch.tensor(-1.0))
         self.SeverityThresholdDeltas = nn.Parameter(torch.zeros(2))
-        self.TargetHead = nn.Linear(hidden_size, 1)
-        self.EscalationHead = nn.Linear(hidden_size, 1)
-
-    @classmethod
-    def from_pretrained(
-        cls,
-        model_name: str = "answerdotai/ModernBERT-base",
-        category_count: int = 7,
-        vocabulary_size: int | None = None,
-    ) -> CAREModel:
-        from transformers import AutoModel
-
-        encoder = AutoModel.from_pretrained(model_name)
-        if vocabulary_size is not None:
-            if vocabulary_size <= 0:
-                raise ValueError("vocabulary_size must be positive")
-            encoder.resize_token_embeddings(vocabulary_size)
-        return cls(encoder, category_count=category_count)
+        self.TargetHead = nn.Linear(representation_size, 1)
+        self.EscalationHead = nn.Sequential(
+            nn.Linear(representation_size * 3, representation_size),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(representation_size, 1),
+        )
 
     def forward(
         self,
-        input_ids: torch.Tensor,
-        attention_mask: torch.Tensor,
-        marker_positions: torch.Tensor | None = None,
+        message_word_ids: torch.Tensor,
+        message_character_ids: torch.Tensor,
+        context_word_ids: torch.Tensor,
+        context_character_ids: torch.Tensor,
     ) -> dict[str, torch.Tensor]:
-        if input_ids.ndim != 3 or attention_mask.shape != input_ids.shape:
-            raise ValueError("input_ids and attention_mask must have matching [batch, 5, tokens] shapes")
-        if input_ids.shape[1] != len(self.HeadNames):
-            raise ValueError(f"the head dimension must contain {len(self.HeadNames)} sequences")
+        if not torch.jit.is_tracing():
+            if (
+                message_word_ids.ndim != 2
+                or context_word_ids.ndim != 2
+                or message_character_ids.ndim != 3
+                or context_character_ids.ndim != 3
+            ):
+                raise ValueError("CARE inputs must have [batch, sequence, features] shapes")
+            batch_size = message_word_ids.shape[0]
+            if context_word_ids.shape[0] != batch_size:
+                raise ValueError("message and context batches must have equal sizes")
+            if (
+                message_character_ids.shape[:2] != message_word_ids.shape
+                or context_character_ids.shape[:2] != context_word_ids.shape
+            ):
+                raise ValueError("character n-grams must align with their token sequences")
+            if (
+                message_character_ids.shape[-1] != CharacterNgramLimit
+                or context_character_ids.shape[-1] != CharacterNgramLimit
+            ):
+                raise ValueError("character n-gram inputs have an invalid feature count")
 
-        batch_size, head_count, sequence_length = input_ids.shape
-        if marker_positions is None:
-            marker_positions = torch.ones(
-                (batch_size, head_count), dtype=torch.long, device=input_ids.device
-            )
-        if marker_positions.shape != (batch_size, head_count):
-            raise ValueError("marker_positions must have shape [batch, 5]")
-
-        encoded = self.Encoder(
-            input_ids=input_ids.reshape(batch_size * head_count, sequence_length),
-            attention_mask=attention_mask.reshape(batch_size * head_count, sequence_length),
+        batch_size = message_word_ids.shape[0]
+        sequence_length = max(message_word_ids.shape[1], context_word_ids.shape[1])
+        message_word_ids = F.pad(
+            message_word_ids, (0, sequence_length - message_word_ids.shape[1])
         )
-        hidden = encoded.last_hidden_state
-        flat_positions = marker_positions.reshape(-1)
-        row_indices = torch.arange(hidden.shape[0], device=hidden.device)
-        pooled = hidden[row_indices, flat_positions].reshape(batch_size, head_count, -1)
+        context_word_ids = F.pad(
+            context_word_ids, (0, sequence_length - context_word_ids.shape[1])
+        )
+        message_character_ids = F.pad(
+            message_character_ids,
+            (0, 0, 0, sequence_length - message_character_ids.shape[1]),
+        )
+        context_character_ids = F.pad(
+            context_character_ids,
+            (0, 0, 0, sequence_length - context_character_ids.shape[1]),
+        )
+        all_word_ids = torch.cat((message_word_ids, context_word_ids), dim=0)
+        all_character_ids = torch.cat(
+            (message_character_ids, context_character_ids), dim=0
+        )
+        all_representations = self.Encoder(all_word_ids, all_character_ids)
+        message = all_representations[:batch_size]
+        context = all_representations[batch_size:]
 
-        harm = self.HarmHead(pooled[:, 0]).squeeze(-1)
-        categories = self.CategoryHead(pooled[:, 1])
-        severity_score = self.SeverityScore(pooled[:, 2])
         thresholds = torch.cat(
             (
                 self.SeverityBaseThreshold.reshape(1),
@@ -82,15 +155,16 @@ class CAREModel(nn.Module):
                 + torch.cumsum(F.softplus(self.SeverityThresholdDeltas) + 1e-4, dim=0),
             )
         )
-        severity = severity_score - thresholds.unsqueeze(0)
-        targeted = self.TargetHead(pooled[:, 3]).squeeze(-1)
-        escalation = self.EscalationHead(pooled[:, 4]).squeeze(-1)
+        severity = self.SeverityScore(message) - thresholds.unsqueeze(0)
+        escalation_features = torch.cat(
+            (message, context, context - message), dim=-1
+        )
         return {
-            "Harm": harm,
-            "Categories": categories,
+            "Harm": self.HarmHead(message).squeeze(-1),
+            "Categories": self.CategoryHead(message),
             "Severity": severity,
-            "Targeted": targeted,
-            "Escalation": escalation,
+            "Targeted": self.TargetHead(message).squeeze(-1),
+            "Escalation": self.EscalationHead(escalation_features).squeeze(-1),
         }
 
     def compute_loss(
@@ -156,10 +230,9 @@ class CAREModel(nn.Module):
         mask = mask.bool() & torch.isfinite(targets)
         if not torch.any(mask):
             return logits.sum() * 0.0
-        losses = F.binary_cross_entropy_with_logits(
+        return F.binary_cross_entropy_with_logits(
             logits[mask], targets[mask].to(dtype=logits.dtype), reduction="mean"
         )
-        return losses
 
     @classmethod
     def _masked_focal_loss(

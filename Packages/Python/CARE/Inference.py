@@ -12,6 +12,7 @@ from .Calibration import (
     CategoryNames,
     SupportedCategoryNames,
 )
+from .Tokenizer import PadFeatures, Tokenize, TokenizeContext
 
 HeadNames = ("Harm", "Categories", "Severity", "Targeted", "Escalation")
 
@@ -20,11 +21,10 @@ class CARE:
     def __init__(
         self,
         session: Any,
-        tokenizer: Any,
         calibration: dict[str, float] | None = None,
-        model_version: str = "CARE-Model-v1.0-int8",
-        max_message_length: int = 256,
-        max_context_length: int = 512,
+        model_version: str = "CARE-Model-v2.0-char-gru-fp32",
+        max_message_length: int = 128,
+        max_context_length: int = 256,
         supported_categories: Sequence[str] | None = None,
     ) -> None:
         if max_message_length <= 0 or max_context_length < max_message_length:
@@ -38,7 +38,6 @@ class CARE:
         if unknown_categories:
             raise ValueError(f"unknown supported categories: {sorted(unknown_categories)}")
         self.Session = session
-        self.Tokenizer = tokenizer
         self.Calibration = calibration or {}
         self.ModelVersion = model_version
         self.MaxMessageLength = max_message_length
@@ -49,7 +48,6 @@ class CARE:
     def FromPretrained(cls, identifier: str | Path) -> CARE:
         from huggingface_hub import snapshot_download
         from onnxruntime import InferenceSession
-        from transformers import AutoTokenizer
 
         model_directory = Path(identifier)
         if not model_directory.is_dir():
@@ -58,9 +56,6 @@ class CARE:
                     repo_id=str(identifier),
                     allow_patterns=[
                         "model.onnx",
-                        "tokenizer.json",
-                        "tokenizer_config.json",
-                        "special_tokens_map.json",
                         "Calibration.json",
                         "Model-Config.json",
                     ],
@@ -77,15 +72,13 @@ class CARE:
 
         config = json.loads(config_path.read_text(encoding="utf-8"))
         calibration_data = json.loads(calibration_path.read_text(encoding="utf-8"))
-        tokenizer = AutoTokenizer.from_pretrained(str(model_directory), local_files_only=True)
         session = InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
         return cls(
             session=session,
-            tokenizer=tokenizer,
             calibration=calibration_data["Temperatures"],
             model_version=config["ModelVersion"],
-            max_message_length=config.get("MaxMessageLength", 256),
-            max_context_length=config.get("MaxContextLength", 512),
+            max_message_length=config.get("MaxMessageLength", 128),
+            max_context_length=config.get("MaxContextLength", 256),
             supported_categories=config.get(
                 "SupportedCategories", SupportedCategoryNames
             ),
@@ -115,63 +108,28 @@ class CARE:
         ):
             raise TypeError("each context must be a sequence of strings")
 
-        separator = self.Tokenizer.sep_token or "[SEP]"
+        started = time.perf_counter()
         contexts = [list(context)[-3:] for context in contexts]
-        message_prompts = []
-        context_prompts = []
-        for text, context in zip(texts, contexts):
-            context_text = f" {separator} ".join(context + [text])
-            message_prompts.extend(
-                [
-                    f"[HARM] {text}",
-                    f"[CAT] {text}",
-                    f"[SEV] {text}",
-                    f"[TGT] {text}",
-                ]
-            )
-            context_prompts.append(f"[ESC] {context_text}")
-        message_encoded = self.Tokenizer(
-            message_prompts,
-            max_length=self.MaxMessageLength,
-            padding="max_length",
-            truncation=True,
-            return_tensors="np",
+        message_features = [
+            Tokenize(text, self.MaxMessageLength) for text in texts
+        ]
+        context_features = [
+            TokenizeContext(context, text, self.MaxContextLength)
+            for text, context in zip(texts, contexts)
+        ]
+        message_words, message_characters = PadFeatures(
+            message_features, self.MaxMessageLength
         )
-        context_encoded = self.Tokenizer(
-            context_prompts,
-            max_length=self.MaxContextLength,
-            padding="max_length",
-            truncation=True,
-            return_tensors="np",
+        context_words, context_characters = PadFeatures(
+            context_features, self.MaxContextLength
         )
-        message_ids = message_encoded["input_ids"].astype(np.int64, copy=False)
-        message_masks = message_encoded["attention_mask"].astype(np.int64, copy=False)
-        context_ids = context_encoded["input_ids"].astype(np.int64, copy=False)
-        context_masks = context_encoded["attention_mask"].astype(np.int64, copy=False)
-        sequence_length = max(message_ids.shape[1], context_ids.shape[1])
-        padding_id = getattr(self.Tokenizer, "pad_token_id", None) or 0
-        input_ids = np.full(
-            (len(texts), len(HeadNames), sequence_length),
-            padding_id,
-            dtype=np.int64,
-        )
-        attention_mask = np.zeros_like(input_ids)
-        input_ids[:, :4, : message_ids.shape[1]] = message_ids.reshape(
-            len(texts), 4, message_ids.shape[1]
-        )
-        attention_mask[:, :4, : message_masks.shape[1]] = message_masks.reshape(
-            len(texts), 4, message_masks.shape[1]
-        )
-        input_ids[:, 4, : context_ids.shape[1]] = context_ids
-        attention_mask[:, 4, : context_masks.shape[1]] = context_masks
-        marker_positions = np.ones((len(texts), len(HeadNames)), dtype=np.int64)
         inputs = {
-            "input_ids": input_ids,
-            "attention_mask": attention_mask,
-            "marker_positions": marker_positions,
+            "message_word_ids": np.asarray(message_words, dtype=np.int64),
+            "message_character_ids": np.asarray(message_characters, dtype=np.int64),
+            "context_word_ids": np.asarray(context_words, dtype=np.int64),
+            "context_character_ids": np.asarray(context_characters, dtype=np.int64),
         }
 
-        started = time.perf_counter()
         outputs = self.Session.run(None, inputs)
         elapsed_ms = (time.perf_counter() - started) * 1000
         output_names = [output.name for output in self.Session.get_outputs()]

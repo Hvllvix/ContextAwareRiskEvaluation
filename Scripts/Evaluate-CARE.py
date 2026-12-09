@@ -563,7 +563,7 @@ def Main():
         "LatencyMs": {
             "CPU": {
                 "ByBatchSize": latency_benchmarks,
-                "Definition": "ONNX session and end-to-end tokenizer/inference time per example.",
+                "Definition": "ONNX session and end-to-end hash-feature/inference time per example.",
             },
             "WebGPU": None,
         },

@@ -56,11 +56,13 @@ ContextAwareRiskEvaluation/
 │       │   ├── __init__.py            Public Python package exports
 │       │   ├── Calibration.py         Fits temperatures and converts logits to probabilities
 │       │   ├── Inference.py            Loads an ONNX model and scores messages or threads
-│       │   └── Model.py                Defines the trainable multi-head CARE model
+│       │   ├── Model.py                Defines the compact character-aware BiGRU and task heads
+│       │   └── Tokenizer.py            Builds deterministic word and character n-gram features
 │       └── pyproject.toml               Python package build and dependency settings
-├── Scripts/                           Command-line data, training, and evaluation tools
+├── Scripts/                           Data, training, evaluation, and cloud-run tools
 │   ├── Download-Data.py                Downloads datasets and verifies their checksums
 │   ├── Evaluate-CARE.py                Scores model artifacts and writes metrics and figures
+│   ├── Kaggle.ipynb                    Runs cloud setup, the full pipeline, and output ZIP exports
 │   ├── Prepare-Data.py                 Normalizes, deduplicates, labels, and splits the data
 │   ├── Train-CARE.py                   Trains CARE and exports calibrated ONNX files
 │   └── Tree.py                         Writes a plain directory listing to tree.txt
@@ -96,8 +98,9 @@ trained model artifacts have not been generated in this worktree.
    maps source labels, assigns train/validation/test splits, and writes Arrow data files and a label
    schema.
 3. **Train and export:** run `python Scripts\Train-CARE.py` on a machine with a compatible NVIDIA
-   GPU and CUDA-enabled PyTorch. It trains the model, calibrates its outputs, and exports an ONNX
-   model. Without CUDA, the script deliberately skips training.
+   GPU and CUDA-enabled PyTorch. It trains the compact model from scratch, calibrates its outputs,
+   and exports an ONNX model without downloading a pretrained language model. Without CUDA, the
+   script deliberately skips training.
 4. **Evaluate:** run `python Scripts\Evaluate-CARE.py` after model artifacts exist. It writes metrics,
    error summaries, and figures. Without trained weights, it records that evaluation was not run
    instead of inventing results.
@@ -107,6 +110,11 @@ trained model artifacts have not been generated in this worktree.
 
 The notebooks are convenient entry points for the same data preparation, training, and evaluation
 steps. Their corresponding scripts contain the reusable implementation.
+
+For a cloud GPU workflow, open `Scripts/Kaggle.ipynb` in Kaggle, enable GPU and Internet, and run the
+cells in order. It saves separate ZIPs under `/kaggle/working/CARE-Exports`. Archive contents retain
+their repository-relative paths, so extracting at the repository root restores the intended output
+folder. Raw data export is optional; the normal workflow retrieves it from the pinned sources.
 
 ## Useful commands
 

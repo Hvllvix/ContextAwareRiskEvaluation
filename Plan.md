@@ -40,14 +40,14 @@ status: "ready-for-implementation"
 
 | Item | Decision |
 |---|---|
-| **Base model** | `answerdotai/ModernBERT-base` (149M), multi-head |
-| **Paradigm** | Jev-style *typed decision heads* → calibrated probabilities, one forward pass |
-| **Teacher signal (stretch)** | `ibm-granite/granite-guardian-hap-125m` + fine-tuned DeBERTa-v3 (ensemble distillation) |
+| **Model** | Compact character n-gram BiGRU trained from scratch; no pretrained language model |
+| **Paradigm** | Shared message/context encoder → typed decision heads and calibrated probabilities |
+| **Teacher signal (stretch)** | None in the core workflow; compare against lightweight classical baselines |
 | **Primary data** | Civil Comments (CC0-1.0) + Measuring Hate Speech (CC-BY-4.0) + CAD (CC-BY-4.0); ToxiGen requires approved access; DynaHate and SynBullying are held pending rights clearance |
 | **Functional tests** | `HateCheck`, held out and never used for training |
-| **Deployment** | ONNX int8 → `Transformers.js v4` + WebGPU, static Hugging Face Space |
+| **Deployment** | fp32 ONNX → ONNX Runtime Web + WebGPU/WASM, static browser demo |
 | **Package** | Python and npm packages over the same ONNX artifact; registry identifiers are lowercase where required |
-| **Compute** | Kaggle 2×T4 (~30 h/week) for training; Colab for iteration |
+| **Compute** | Kaggle GPU for a capped pilot; increase data only after measuring throughput |
 | **Deliverables** | 3 notebooks + demo site + pip/npm package + model card + pitch deck |
 
 ---
@@ -90,27 +90,26 @@ weights.
 
 | Jev property (public) | How we adopt it |
 |---|---|
-| **System One**: one forward pass, no autoregressive decoding | Encoder-only, single pass, no generation |
+| **System One**: one forward pass, no autoregressive decoding | Compact recurrent encoder, single pass, no generation |
 | **Typed questions**: each query is typed, output is a probability | Each head = a *typed question*; output = calibrated probability |
 | **Calibration-first** | Temperature scaling + ECE reported per head |
 | **Fast enough to gate downstream systems** | Latency budget: <100 ms GPU / <500 ms CPU per message |
 
 ### 2.3 The open analog we cite
 
-The closest *open* family is **Laya** (ModernBERT-based decision models with marker-token typed
-heads). We borrow the **marker-token pattern** (special tokens before the pooled representation
-that condition the heads) and the **interface philosophy** (typed heads → probabilities). We train
-our own weights from public data. Cite Laya in the model card - it buys credibility with technical
-judges.
+CARE uses a typed multi-task output interface, but its core model is independently trained from
+scratch and does not use marker-conditioned prompts, Laya weights, or a pretrained language model.
+The design emphasis is shared message/context representations, explicit task heads, and calibrated
+probabilities.
 
 ### 2.4 Our typed-question set
 
 ```
-Q1  [HARM]      Is this message harmful in a cyberviolence sense?        → p ∈ [0,1]
-Q2  [CATEGORY]  Which harm categories apply? (multi-label)               → p_k ∈ [0,1]^K
-Q3  [SEVERITY]  How severe? (ordinal 0–3)                                → p ∈ {0,1,2,3}
-Q4  [TARGET]    Is a specific person or group targeted?                  → p ∈ [0,1]
-Q5  [ESCALATE]  Is the thread escalating relative to prior turns?        → p ∈ [0,1]
+Q1  HARM        Is this message harmful in a cyberviolence sense?        → p ∈ [0,1]
+Q2  CATEGORY    Which harm categories apply? (multi-label)               → p_k ∈ [0,1]^K
+Q3  SEVERITY    How severe? (ordinal 0–3)                                → p ∈ {0,1,2,3}
+Q4  TARGET      Is a specific person or group targeted?                  → p ∈ [0,1]
+Q5  ESCALATE    Is the thread escalating relative to prior turns?        → p ∈ [0,1]
 ```
 
 **Q5 is the differentiator.** Most baselines score messages in isolation. We score **context**.
@@ -123,30 +122,21 @@ That one head is what turns "another classifier" into "a conversation-aware mode
 ### 3.1 Model diagram
 
 ```
-                 ┌────────────────────────────────────────────┐
-  message text → │ ModernBERT tokenizer + [HARM][CAT]… markers │
-  (+ context)    └────────────────────────────────────────────┘
-                              │
-                     ModernBERT-base (12 layers, 149M)
-                              │
-                     [CLS] pooled representation h
-                              │
-        ┌──────────┬──────────┼──────────┬──────────┐
-        ▼          ▼          ▼          ▼          ▼
-     HARM head  CAT head  SEV head  TARGET head  ESC head
-     (linear)   (linear)  (ordinal)  (linear)    (linear, context-aware)
-        │          │          │          │          │
-     sigmoid    sigmoid    softmax   sigmoid    sigmoid
+  message ──┐                         ┌─ HARM / CATEGORY / SEVERITY / TARGET heads
+            ├─ hashed word + character n-grams ─ shared bidirectional GRU ─┤
+  context ──┘                         └─ context fusion ─ ESCALATION head
 ```
 
 ### 3.2 Implementation details
 
-- **Marker tokens**: reserve 5 special tokens `[HARM] [CAT] [SEV] [TGT] [ESC]`. Prepend the
-  relevant marker before the pooled token for each head - this is the Laya pattern and lets a
-  single encoder serve multiple "questions" cleanly.
-- **Context for Q5**: concatenate the previous *N*=3 messages with `[SEP]` separators; Q1–Q4 read
-  only the last message's representation, Q5 reads the full context representation. Cheap, avoids
-  a second encoder.
+- **Features**: map whitespace-delimited tokens and character 3–5-grams into deterministic hash
+  buckets. This has no fitted or downloaded tokenizer vocabulary and can represent misspellings
+  and unseen words.
+- **Shared encoder**: a small bidirectional GRU encodes the current message and a context sequence
+  containing up to three prior turns plus the current message. Both sequences are concatenated for
+  one shared encoder invocation.
+- **Context for Q5**: combine the message representation, context representation, and their
+  difference. Q1–Q4 use the message representation; Q5 uses the context-aware fusion.
 - **Loss**: weighted sum
   ```
   L = λ₁·BCE(HARM) + λ₂·BCE(CAT) + λ₃·CE(SEV, ordinal) + λ₄·BCE(TGT) + λ₅·BCE(ESC)
@@ -157,7 +147,7 @@ That one head is what turns "another classifier" into "a conversation-aware mode
 - **Ordinal severity**: implement as **CORAL** (consistent rank logits) - a single linear layer
   with K−1 ordered biases. Small detail, but it reads as "they know what they're doing" to an
   ML-literate judge.
-- **Pooling**: `[CLS]`. Do not use mean pooling - ModernBERT's `[CLS]` is trained for classification.
+- **Pooling**: masked additive attention and masked max pooling over recurrent token states.
 
 ### 3.3 Output schema
 
@@ -180,7 +170,7 @@ This is the contract every layer of the stack (notebook, package, demo) must sat
   "Escalation": 0.34,
   "Spans": [[12, 24], [31, 38]],
   "LatencyMs": 47,
-  "ModelVersion": "CARE-Model-v1.0-int8"
+  "ModelVersion": "CARE-Model-v2.0-char-gru-fp32"
 }
 ```
 
@@ -218,13 +208,12 @@ Cheap to implement, visually sells "we understand conversation, not just sentenc
 ### 3.7 Deployment stack
 
 ```
-Training (Kaggle T4)
+Training (Kaggle GPU)
    └→ PyTorch checkpoint
         └→ ONNX export (fp32)
-             └→ ONNX Runtime quantization (int8, dynamic)
-                  ├→ Hugging Face Hub (model repo)
-                  ├→ Transformers.js v4 (WebGPU) → static HF Space demo
-                  └→ Python package (onnxruntime) + npm package (transformers.js)
+             ├→ Hugging Face Hub (model repo)
+             ├→ ONNX Runtime Web (WebGPU/WASM) → static browser demo
+             └→ Python package (onnxruntime) + npm package (onnxruntime-web)
 ```
 
 ---
@@ -294,7 +283,8 @@ Order matters - do it exactly like this:
 1. **Load & validate** - schema check, drop nulls, record counts per source.
 2. **Normalize**
    - Unicode NFKC, strip zero-width (`\u200b-\u200d\ufeff`)
-   - Lowercase **only for dedup key**, not for model input (ModernBERT handles case)
+   - Preserve source text in Arrow; the deterministic model featurizer applies NFKC, removes
+     zero-width characters, and lowercases text before hashing
    - Leetspeak/obfuscation canonicalization for the *augmentation* track only (see 4.6) - do
      **not** destroy signal in the main training set
 3. **Deduplicate** - Use MinHash over 5-character shingles from the lowercase dedup key, retrieve
@@ -303,9 +293,9 @@ Order matters - do it exactly like this:
 4. **Split** - stratified by (`Source`, `HarmBin`, `Category`) at **80/10/10** train/val/test.
    **Leakage control:** dedup *before* splitting, and split CAD by available conversation or thread
    identifiers so related context does not appear in both train and test.
-5. **Persist and tokenize** - write normalized text, labels, and context to compressed Arrow files.
-   Tokenize per training/inference batch: 256 tokens for the four message heads and 512 for the
-   context head. This avoids storing five duplicated token sequences for every record.
+5. **Persist and featurize** - write normalized text, labels, and context to compressed Arrow
+   files. Build deterministic word and character n-gram hash features in training/inference batches:
+   up to 128 tokens for a message and 256 for the context sequence.
 6. **Class balance and coverage** - print per-head positive rate and label coverage. The approved
    sources supervise Harassment, Threat, IdentityAttack, and Sexual; Doxxing, SelfHarm, and
    Cyberstalking have no training labels and must be reported as unavailable, not scored.
@@ -332,41 +322,30 @@ Only if the base model underperforms on implicit hate:
 
 ## 5. Training Recipe
 
-### 5.1 Stage 0 - Baselines (Notebook 2, first cells)
+### 5.1 Baselines (optional evaluation)
 
-Before training anything, establish baselines on the test set:
+The core GPU workflow does not download or run pretrained baseline models. For a useful comparison,
+an independent evaluation may add lightweight TF-IDF + logistic regression or SGD baselines:
 
-1. `unitary/toxic-bert` (off-the-shelf)
-2. `ibm-granite/granite-guardian-hap-38m` (off-the-shelf, CPU-fast)
-3. Perspective API only if valid credentials already exist; service ends December 31, 2026, and
-   new usage requests closed in February 2026
+Do not make comparative performance claims until each baseline is implemented and evaluated on the
+same held-out data.
 
-This gives your pitch a "we beat X by Y points" slide. **Do not skip this.**
+### 5.2 Multi-task training from scratch
 
-### 5.2 Stage 1 - Multi-task fine-tuning
-
-- **Optimizer**: AdamW, lr `2e-5` (head) / `1e-5` (encoder), cosine schedule, warmup 10%.
-- **Batch size**: 32 (gradient accumulation 2 on T4 if OOM).
-- **Epochs**: 3–5 with early stopping on val macro-AUC.
-- **Mixed precision**: bf16 (`torch.cuda.amp`).
-- **Freeze schedule**: freeze encoder for epoch 1, unfreeze for 2–5. This stabilizes multi-head
-  training.
+- **Model**: fixed-hash word and character n-gram embeddings, shared bidirectional GRU, context
+  fusion, and five typed output heads. No pretrained weights or model downloads.
+- **Optimizer**: AdamW, lr `1e-3`, weight decay `1e-4`, cosine schedule and 10% warmup.
+- **Batch size**: 64 by default; adjust after measuring GPU memory and throughput.
+- **Epochs**: 3 by default with early stopping on validation macro-AUC.
+- **Mixed precision**: bfloat16 when the selected GPU supports it.
+- **Pilot**: cap training rows and minutes, log elapsed time and epoch throughput, then scale only
+  after a representative Kaggle run.
 - **Loss**: as in §3.2, focal for HARM/CAT.
-- **Tracking**: `wandb` (free tier) - judges like seeing training curves in the pitch.
 
-### 5.3 Stage 2 - Distillation (stretch goal, NOT core)
+### 5.3 Stretch goals (not in the core run)
 
-Train a **teacher ensemble** (granite-hap-125m + your Stage-1 ModernBERT + optionally a
-DeBERTa-v3-base), then distill into a smaller **student**:
-
-- Student candidates: `microsoft/deberta-v3-xsmall` (70M) or a pruned ModernBERT.
-- **If time is tight: skip Stage 2 and quantize the Stage-1 ModernBERT to int8.** It's already fast
-  enough for the demo (<100 ms on WebGPU). Document the tradeoff.
-- **Soft targets**: distill on the ensemble's averaged probabilities, `T=2`, KL divergence +
-  hard-label CE (α=0.5).
-
-**Recommendation for a solo hackathon:** Stage 1 + int8 quantization. Distillation is a "stretch
-goal" slide. Don't let it eat your weekend.
+Possible follow-up work includes stronger lexical features, context ablations, and a compact CNN
+branch. Do not add a large teacher/student pipeline to the initial implementation.
 
 ### 5.4 Calibration
 
@@ -375,19 +354,18 @@ goal" slide. Don't let it eat your weekend.
 - Report **ECE** and **Brier score** per head in Notebook 3.
 - Ship the temperature in the ONNX metadata so the package applies it at inference.
 
-### 5.5 Compute budget (Kaggle 2×T4, ~30 h/week)
+### 5.5 Compute budget
 
 | Stage | Est. time |
 |---|---|
-| Data prep (Notebook 1) | 1–2 h (CPU) |
-| Baseline evals | 0.5 h |
-| Stage 1 training (5 epochs, 2M samples, bs 32) | ~6–8 h |
-| Calibration + export | 0.5 h |
-| Notebook 3 evaluation | 1–2 h |
-| **Total** | **~10–12 h** - comfortable within quota |
+| Data preparation | Not benchmarked; CPU-bound and must be timed separately |
+| Initial training pilot (100k train rows, capped at 7 h) | Up to 7 h in the training loop |
+| Validation, calibration, export, and evaluation | Not benchmarked; budget separately |
+| Full-data training | No estimate until pilot throughput is measured |
 
-Use **Colab** for fast iteration (small subsets), **Kaggle** for the final runs (persistent
-notebooks, 2×T4).
+The pilot is a bounded experiment, not a full-data release run. The seven-hour cap applies only to
+the training loop; the Kaggle notebook has additional preparation, validation, export, and evaluation
+time.
 
 ---
 
@@ -405,7 +383,7 @@ The submission requires exactly three notebooks. Here is the exact contract for 
 3. Normalization + dedup (MinHash)
 4. Label mapping to unified schema (one cell per source, with assertions)
 5. Stratified split + leakage check (print overlap between splits)
-6. Save text/label/context Arrow files; tokenize per batch during modeling and inference
+6. Save text/label/context Arrow files; featurize per batch during modeling and inference
 7. Adversarial test set construction (obfuscation transforms)
 8. Save `Train.arrow`, `Val.arrow`, `Test.arrow`, `HateCheck.arrow`, and `Adv-Test.arrow` under
    `Data/Processed/`. Save `Label-Schema.json` under `Data/Maps/`.
@@ -418,24 +396,21 @@ rates, split sizes) that the report can cite.
 **Cells:**
 
 1. Setup + load cached data
-2. Baseline evaluation (Stage 0), save baseline metrics to `Baselines.json`
-3. Model definition (`CAREModel`, see Appendix A)
-4. Tokenizer + marker tokens setup
-5. Training loop (with wandb logging, early stopping)
-6. Stage 1 training run → checkpoint
-7. *(Stretch)* Distillation
-8. Calibration (temperature scaling per head)
-9. ONNX export (fp32) + int8 quantization
-10. Smoke test: load ONNX, run 5 examples, compare to PyTorch outputs
+2. Deterministic word and character n-gram hashing
+3. Compact multi-task BiGRU (`CAREModel`)
+4. Capped training pilot with elapsed-time reporting and early stopping
+5. Calibration (temperature scaling per head)
+6. ONNX export (fp32)
+7. Smoke test: load ONNX, run examples, compare to PyTorch outputs
 
-**Output contract:** `Models/Checkpoints/CARE-Model-v1/` (PyTorch, ONNX, tokenizer, and
+**Output contract:** `Models/Checkpoints/CARE-Model-v1/` (PyTorch, ONNX, model config, and
 `Calibration.json`).
 
 ### 6.3 `Evaluation.ipynb`
 
 **Cells:**
 
-1. Load ONNX + tokenizer
+1. Load ONNX + model configuration
 2. **Per-head metrics** on test: AUC-ROC, AUC-PR, F1@threshold, ECE, Brier
    For ESC, evaluate against a manually reviewed context sample or label the result exploratory.
 3. **Threshold selection**: pick operating points for "flag for review" (high recall) and
@@ -445,7 +420,7 @@ rates, split sizes) that the report can cite.
 6. **Fairness slices**: per-target-group metrics from measuring-hate-speech
 7. **Latency benchmark**: CPU (onnxruntime), GPU (WebGPU via a small headless script), batch
    sizes 1/8/32
-8. **Comparison table**: our model vs Stage-0 baselines vs (if available) Perspective
+8. **Comparison table**: CARE vs implemented lightweight baselines, if available
 9. **Error analysis**: dump 20 false positives + 20 false negatives, categorize manually
 10. **Ablation**: with/without context head, with/without synthetic augmentation
 
@@ -519,7 +494,7 @@ Static **Hugging Face Space** (free) + `Transformers.js v4` + WebGPU (WASM fallb
 │  │  Conversation view (paste a thread)                │  │
 │  │  [harm curve] [escalation shading] [cumulative]    │  │
 │  └────────────────────────────────────────────────────┘  │
-│  Runs entirely in your browser · 47 ms · int8 ONNX      │
+│  Runs entirely in your browser · measured latency TBD    │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -533,12 +508,11 @@ Static **Hugging Face Space** (free) + `Transformers.js v4` + WebGPU (WASM fallb
 
 ### 8.4 Implementation notes
 
-- Use `@huggingface/transformers` v4, but `pipeline('text-classification', ...)` won't work
-  directly for a multi-head custom model. Use `AutoModelForSequenceClassification` with
-  `output_hidden_states` or a custom ONNX graph that outputs all heads. **Test this in Notebook 2
-  before the demo** - the ONNX export must expose all 5 head outputs.
+- Use a custom ONNX graph that exposes all five output heads. Python and JavaScript must implement
+  the same NFKC normalization and deterministic word/character n-gram hashing.
 - WebGPU availability: check `navigator.gpu`; fall back to WASM (slower but works everywhere).
-- Keep the model under ~200 MB int8 so first load is tolerable; show a progress bar.
+- Publish the compact fp32 ONNX artifact and report measured download size and browser latency; do
+  not claim a latency target until it is measured.
 - **No backend. No API. No telemetry.** State this on the page - it's the privacy pitch.
 
 ---
@@ -551,7 +525,7 @@ Two thin wrappers over the same ONNX artifact.
 
 ```python
 from CARE import CARE
-Care = CARE.FromPretrained("your-org/CARE-Model-v1-int8")
+Care = CARE.FromPretrained("your-org/CARE-Model-v2.0-char-gru-fp32")
 Care.Score("You're worthless")           # returns the §3.3 schema
 Care.ScoreConversation([...Turns...])    # returns turn scores and an escalation curve
 ```
@@ -560,7 +534,7 @@ Care.ScoreConversation([...Turns...])    # returns turn scores and an escalation
 
 ```js
 import { CARE } from 'care-risk';
-const Care = await CARE.Load();         // downloads ONNX and tokenizer from HF Hub
+const Care = await CARE.Load();         // downloads ONNX and metadata from HF Hub
 const Result = await Care.Score('...');     // same schema
 ```
 
@@ -595,8 +569,9 @@ Non-negotiable for a cyberviolence tool - put this in the **model card and the p
    fast, structured, and private. This is it."
 2. **Demo (40 s):** live type-in, show harm % + categories + highlighted span + latency badge.
    Then paste a 5-turn thread, show the escalation curve.
-3. **Technical depth (25 s):** one slide - single-pass multi-head ModernBERT, calibrated, int8,
-   WebGPU. Name the datasets. Name the baselines you beat.
+3. **Technical depth (25 s):** one slide - compact character n-gram BiGRU, context fusion,
+   calibrated outputs, and WebGPU/WASM inference. Name the datasets and only report measured
+   comparisons.
 4. **Impact (15 s):** open source, runs on-device, no message leaves the browser, ships as pip +
    npm.
 
@@ -606,10 +581,10 @@ Non-negotiable for a cyberviolence tool - put this in the **model card and the p
   + on-device.
 - *"How do you handle sarcasm / reclaimed language?"* → HateCheck + adversarial set + honest
   limitations slide.
-- *"Why ModernBERT and not an LLM?"* → latency budget (LLM-as-judge is 100–1000× slower), cost,
-  privacy, and the Jev/System-One philosophy.
-- *"Is Jev open source?"* → No. We adopt its *interface philosophy* (typed heads → probabilities,
-  one pass) and cite the open Laya family as the closest analog. We trained our own weights.
+- *"Why not a large pretrained model?"* → CARE is trained from scratch as a compact specialist
+  with explicit message/context features and typed outputs; report measured quality and speed.
+- *"Is Jev open source?"* → No. CARE borrows only the general idea of typed decision outputs; the
+  architecture and weights are independent.
 - *"What's the false positive rate?"* → report it from Notebook 3. Don't dodge.
 
 ### 11.3 What wins
@@ -623,13 +598,13 @@ A working live demo + honest metrics + a clean open-source artifact. **Not** the
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
-| ONNX multi-head export breaks Transformers.js | Medium | Test in Notebook 2 early; fallback = 5 separate ONNX models (slower but works) |
+| ONNX recurrent export differs across runtimes | Medium | Compare PyTorch and ONNX outputs; keep an explicit parity smoke test |
 | WebGPU unavailable on judge's laptop | Medium | WASM fallback, and pre-record a demo video |
 | Class imbalance tanks HARM AUC-PR | High | Focal loss + threshold tuning + report AUC-PR not just AUC-ROC |
 | Context head underperforms on the smaller CAD source | High | Measure it honestly; do not train on SynBullying without explicit permission |
 | Dataset license blocks redistribution | Medium | Use only the license-checked core sources; hold DynaHate until its license is confirmed |
-| Perspective API access is unavailable | Medium | Use Granite and Toxic-BERT baselines; try Perspective only with existing credentials before December 31, 2026 |
-| Solo + time pressure | High | Cut Stage 2 (distillation) and synthetic augmentation first - those are stretch |
+| A small model underperforms on subtle abuse | High | Evaluate honestly, inspect errors, and add data/features before increasing model size |
+| Solo + time pressure | High | Keep the capped pilot and skip unmeasured stretch work |
 
 ---
 
@@ -640,17 +615,17 @@ Solo, one weekend + buffer.
 | Block | Task |
 |---|---|
 | **Day 1 AM** | Notebook 1: data loading, mapping, dedup, splits |
-| **Day 1 PM** | Notebook 2: model class, baselines, first training run on subset |
-| **Day 1 eve** | Full training run on Kaggle (overnight) |
+| **Day 1 PM** | Notebook 2: compact model, timed training pilot on a representative subset |
+| **Day 1 eve** | Scale only if pilot throughput fits the remaining compute budget |
 | **Day 2 AM** | Notebook 2: calibration + ONNX export + smoke test |
 | **Day 2 PM** | Notebook 3: evaluation + figures |
-| **Day 2 eve** | Demo site (Transformers.js) - **time-box to 3 h** |
+| **Day 2 eve** | Demo site (ONNX Runtime Web) - **time-box to 3 h** |
 | **Day 3 AM** | Package (pip + npm), model card, README |
 | **Day 3 PM** | Development buffer and packaging polish; defer pitch materials |
 
-**Cut list if behind:** distillation → synthetic augmentation → span highlighting → conversation
-mode. **Never cut:** baselines, calibration, ONNX export, demo, model card. Pitch materials follow
-after core development.
+**Cut list if behind:** synthetic augmentation → span highlighting → extra model branches.
+**Never cut:** held-out evaluation, calibration, ONNX parity checks, demo, model card. Pitch
+materials follow after core development.
 
 ---
 
@@ -728,57 +703,23 @@ preserving the no-backend privacy claim.
 
 ## 15. Appendices
 
-### A. Model class skeleton (goes in Notebook 2)
+### A. Model architecture
 
-```python
-import torch
-import torch.nn as nn
-from transformers import AutoModel, AutoTokenizer
-
-class CAREModel(nn.Module):
-    def __init__(Self, BaseModel="answerdotai/ModernBERT-base", CategoryCount=7):
-        super().__init__()
-        Self.Encoder = AutoModel.from_pretrained(BaseModel)
-        HiddenSize = Self.Encoder.config.hidden_size
-        # Marker tokens are added to tokenizer as special tokens BEFORE
-        # calling this constructor. Store their ids for the forward pass.
-        Self.MarkerIds = {Marker: None for Marker in ["HARM", "CAT", "SEV", "TGT", "ESC"]}
-        Self.HarmHead = nn.Linear(HiddenSize, 1)
-        Self.CategoryHead = nn.Linear(HiddenSize, CategoryCount)
-        Self.SeverityHead = nn.Linear(HiddenSize, CategoryCount - 4)
-        Self.TargetHead = nn.Linear(HiddenSize, 1)
-        Self.EscalationHead = nn.Linear(HiddenSize, 1)
-
-    def forward(Self, InputIds, AttentionMask):
-        Output = Self.Encoder(input_ids=InputIds, attention_mask=AttentionMask)
-        HiddenState = Output.last_hidden_state[:, 0]  # [CLS]
-        # In the real implementation each head reads a marker-conditioned
-        # representation; shown here as the naive form for clarity.
-        return {
-            "Harm": Self.HarmHead(HiddenState).squeeze(-1),
-            "Categories": Self.CategoryHead(HiddenState),
-            "Severity": Self.SeverityHead(HiddenState),
-            "Targeted": Self.TargetHead(HiddenState).squeeze(-1),
-            "Escalation": Self.EscalationHead(HiddenState).squeeze(-1),
-        }
-```
-
-> **Note:** the simplified `forward` above applies all heads to the *same* `[CLS]` vector. The
-> production version runs *one* encoder pass but feeds each head a distinct **marker-conditioned**
-> representation - e.g., `[HARM] [CLS] ... [HARM]` - following the Laya pattern. That is what makes
-> the multi-head design work in a single pass. See §3.2.
+The implementation in `Packages/Python/CARE/Model.py` embeds fixed-hash word and character
+n-gram features, encodes the message and context with a shared bidirectional GRU, then applies
+message-level heads and a context-fusion escalation head. Inputs and outputs are parity-tested
+between PyTorch, ONNX Runtime, and the JavaScript wrapper. The trainer and package code are the
+source of truth for tensor shapes and loss masking.
 
 ### B. References (cite these)
 
 - Jev / System One: public descriptions (TypeSafe AI blog, LangChain, nexos.ai)
-- Laya family (open analog): `flydexo/bad-laya`, `mariojcr/laya-onnx` on HF
-- ModernBERT: arXiv 2412.13663
 - Granite Guardian HAP: arXiv 2412.07724
 - HateCheck: arXiv 2012.15606
 - DynaHate: arXiv 2012.15761
 - Council of Europe cyberviolence typology: `coe.int/en/web/cyberviolence/types-of-cyberviolence`
 - Perspective API sunset: getstream.io blog, `perspectiveapi.com`
-- Transformers.js v4: HF blog
+- ONNX Runtime Web: ONNX Runtime documentation
 
 ### C. Naming
 

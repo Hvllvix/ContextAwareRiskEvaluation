@@ -21,7 +21,7 @@ is also unavailable in this build.
 - Python 3.10 or newer
 - For training: a CUDA-enabled PyTorch environment and a compatible GPU
 - For the browser demo: Node.js and npm
-- Internet access for the pinned dataset downloads and pretrained model/tokenizer downloads
+- Internet access for the pinned dataset downloads and (if publishing) the model artifact host
 
 Install the Python dependencies from the repository root:
 
@@ -68,15 +68,36 @@ notebook is [Notebooks/Evaluation.ipynb](Notebooks/Evaluation.ipynb). The corres
 also be run directly:
 
 ```powershell
-python Scripts\Train-CARE.py --run-baselines
+python Scripts\Train-CARE.py --epochs 3 --batch-size 64 `
+  --max-train-rows 100000 --max-validation-rows 20000 `
+  --max-training-minutes 420
 python Scripts\Evaluate-CARE.py
 ```
 
-Run training on a CUDA host after preprocessing. It creates a checkpoint, calibrated ONNX export,
-tokenizer, model configuration, and baseline status under
-`Models\Checkpoints\CARE-Model-v1`. The evaluation script writes `Eval-Report.json`,
+Run training on a CUDA host after preprocessing. It trains a compact character n-gram BiGRU from
+scratch, with no pretrained language model download. It creates a checkpoint, calibrated fp32 ONNX
+export, model configuration, and baseline status under `Models\Checkpoints\CARE-Model-v1`. The
+training script accepts `--max-train-rows`, `--max-validation-rows`, and `--max-training-minutes`
+for a bounded pilot; the example limits the training loop to seven hours, but preprocessing,
+validation, export, and evaluation add time. Scale beyond the pilot only after measuring throughput.
+The evaluation script writes `Eval-Report.json`,
 `Error-Analysis.json`, and figures to the selected output directory. If no trained model is present,
 it writes an explicit `not_run` report rather than placeholder metrics.
+
+### Kaggle GPU run
+
+Open [Scripts/Kaggle.ipynb](Scripts/Kaggle.ipynb) in a Kaggle notebook with a GPU accelerator and
+Internet enabled, then run its cells in order. It downloads and prepares the data, trains and
+evaluates CARE, and creates destination-preserving archives under
+`/kaggle/working/CARE-Exports`: `Data-Processed.zip`, `Data-Maps.zip`,
+`Models-Checkpoints-CARE-Model-v1.zip`, and `Evaluation.zip`. Extract these at the root of a CARE
+checkout to restore their respective folders. A `Data-Raw.zip` can be enabled in the notebook when
+a separate copy of the downloaded data is needed.
+
+The raw datasets are intentionally not stored in Git. They are hundreds of megabytes, have
+dataset-specific attribution and redistribution terms, and can be retrieved reproducibly with the
+downloader and pinned manifest. If you need a shared copy, use an appropriate dataset or artifact
+host and follow each source's terms rather than adding the files to the Git history.
 
 ## Inference packages and demo
 
@@ -86,13 +107,13 @@ Install the Python package in editable mode:
 python -m pip install -e Packages\Python
 ```
 
-After publishing a trained model repository containing the ONNX model, tokenizer, calibration, and
-model configuration:
+After publishing a trained model repository containing the ONNX model, calibration, and model
+configuration:
 
 ```python
 from CARE import CARE
 
-model = CARE.FromPretrained("owner/CARE-Model-v1-int8")
+model = CARE.FromPretrained("owner/CARE-Model-v2.0-char-gru-fp32")
 result = model.Score("A message to review", context=["An earlier turn"])
 ```
 

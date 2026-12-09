@@ -6,23 +6,25 @@
 but no CARE checkpoint, ONNX model, calibrated thresholds, or measured evaluation results. The
 development machine has no CUDA GPU. Do not cite this document as evidence of model performance.
 
-The planned identifier is `CARE-Model-v1-int8`; it must not be used as a model release identifier
+The planned identifier is `CARE-Model-v2.0-char-gru-fp32`; it must not be used as a model release identifier
 until training, evaluation, licensing, and model-hosting reviews are complete.
 
 ## Model details
 
 - **Name:** CARE — Context-Aware Risk Evaluation
 - **Task:** message-level and context-aware risk estimation for human review
-- **Architecture:** ModernBERT-base encoder with marker-conditioned heads for harm, categories,
-  ordinal severity, targetedness, and escalation
-- **Context:** up to three preceding turns; the escalation head receives the recent context and
-  current message
-- **Input lengths:** 256 tokens for message heads and 512 tokens for the context head
+- **Architecture:** compact character n-gram BiGRU trained from scratch, with shared message and
+  context representations and multi-task heads for harm, categories, ordinal severity, targetedness,
+  and escalation
+- **Context:** up to three preceding turns plus the current message; the escalation head combines
+  the message and context representations
+- **Input lengths:** up to 128 whitespace-delimited tokens for a message and 256 for context
+- **Pretraining:** none; the model does not download or fine-tune a pretrained language model
 - **Outputs:** probabilities or ordinal severity estimates, model version, and inference latency
 - **Span attribution:** not implemented; `Spans` is empty
 
-The architecture uses the marker-conditioned multi-head pattern described in the project plan.
-CARE is an independent implementation; no weights from the cited analogs are included.
+The architecture uses shared learned features with task-specific output heads. No third-party model
+weights are included.
 
 ## Intended use
 
@@ -102,12 +104,14 @@ False positives can silence people discussing abuse or seeking help. Human revie
 controls, and ongoing monitoring are required before any operational deployment. The self-harm
 category is untrained and must not be relied on for support or crisis routing.
 
-## Base model and release terms
+## Model architecture and release terms
 
-The planned encoder is `answerdotai/ModernBERT-base`. Confirm its current license and the
-compatibility of all training sources before distributing derived weights. The MIT license in this
-repository applies to repository code only, not datasets or future model weights. A model-weight
-license and complete attribution record remain release blockers.
+Word features and character 3–5-gram features are mapped into fixed hash buckets and learned as
+embedding tables. A shared bidirectional GRU encodes the message and recent thread context; no
+external tokenizer vocabulary or pretrained weights are required. The model is exported as fp32
+ONNX. Confirm compatibility of all training sources before distributing derived weights. The MIT
+license in this repository applies to repository code only, not datasets or future model weights. A
+model-weight license and complete attribution record remain release blockers.
 
 ## References
 
@@ -115,7 +119,4 @@ license and complete attribution record remain release blockers.
 - Measuring Hate Speech: <https://huggingface.co/datasets/ucberkeley-dlab/measuring-hate-speech>
 - Contextual Abuse Dataset: <https://doi.org/10.5281/zenodo.4881008>
 - HateCheck: <https://huggingface.co/datasets/Paul/hatecheck>
-- ModernBERT-base: <https://huggingface.co/answerdotai/ModernBERT-base>
-- Related marker-conditioned Laya models: <https://huggingface.co/flydexo/bad-laya> and
-  <https://huggingface.co/mariojcr/laya-onnx>
 - CARE plan and source-level mappings: [Plan.md](Plan.md)

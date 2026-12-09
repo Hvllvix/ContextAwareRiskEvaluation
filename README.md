@@ -92,7 +92,9 @@ evaluates CARE, and creates destination-preserving archives under
 `/kaggle/working/CARE-Exports`: `Data-Processed.zip`, `Data-Maps.zip`,
 `Models-Checkpoints-CARE-Model-v1.zip`, and `Evaluation.zip`. Extract these at the root of a CARE
 checkout to restore their respective folders. A `Data-Raw.zip` can be enabled in the notebook when
-a separate copy of the downloaded data is needed.
+a separate copy of the downloaded data is needed. The notebook defaults to a capped runtime pilot
+of 50,000 records per training source; set `MaxRecordsPerSource = None` in its setup cell to process
+the full training sources. Pilot outputs are for runtime/model checks, not final evaluation claims.
 
 The raw datasets are intentionally not stored in Git. They are hundreds of megabytes, have
 dataset-specific attribution and redistribution terms, and can be retrieved reproducibly with the

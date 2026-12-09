@@ -131,9 +131,16 @@ def BuildBatch(rows, device):
     return inputs, tensor_labels
 
 
-def CollectValidation(Model, path, device, batch_size, max_rows=0):
+def CollectValidation(
+    Model, path, device, batch_size, max_rows=0, stage="Validation"
+):
     outputs_by_head = {name: [] for name in HeadNames}
     labels_by_head = {name: [] for name in HeadNames}
+    total_rows = CountRows(path, max_rows)
+    progress_interval = max(1, math.ceil(total_rows / 10))
+    next_progress = progress_interval
+    processed_rows = 0
+    print(json.dumps({"Stage": stage, "Rows": total_rows}), flush=True)
     Model.eval()
     with torch.inference_mode():
         for rows in ReadBatches(
@@ -148,6 +155,22 @@ def CollectValidation(Model, path, device, batch_size, max_rows=0):
             for name in HeadNames:
                 outputs_by_head[name].append(outputs[name].float().cpu().numpy())
                 labels_by_head[name].append(labels[name].float().cpu().numpy())
+            processed_rows += len(rows)
+            if processed_rows >= next_progress or processed_rows == total_rows:
+                print(
+                    json.dumps(
+                        {
+                            "Stage": stage,
+                            "ProcessedRows": processed_rows,
+                            "TotalRows": total_rows,
+                            "ProgressPercent": round(
+                                processed_rows / max(1, total_rows) * 100, 1
+                            ),
+                        }
+                    ),
+                    flush=True,
+                )
+                next_progress = processed_rows + progress_interval
     return (
         {
             name: np.concatenate(values, axis=0)
@@ -228,6 +251,7 @@ def TrainModel(
     for epoch in range(epochs):
         if time_limit_seconds and time.perf_counter() - training_started >= time_limit_seconds:
             break
+        print(f"Epoch {epoch + 1}/{epochs}: training.", flush=True)
         model.train()
         optimizer.zero_grad(set_to_none=True)
         running_loss = 0.0
@@ -311,6 +335,7 @@ def TrainModel(
             device,
             batch_size,
             max_rows=max_validation_rows,
+            stage=f"Epoch {epoch + 1} validation",
         )
         validation_auc = MacroAUC(validation_outputs, validation_labels)
         average_loss = running_loss / max(1, batch_count)
@@ -325,7 +350,8 @@ def TrainModel(
                     "EpochElapsedSeconds": round(time.perf_counter() - epoch_started, 1),
                     "TimeLimitReached": time_limit_reached,
                 }
-            )
+            ),
+            flush=True,
         )
         if validation_auc > best_auc:
             best_auc = validation_auc
@@ -365,12 +391,14 @@ def CalibrateAndExport(
 ):
     from onnxruntime import InferenceSession
     from CARE.Calibration import FitTemperature, SupportedCategoryNames
+    print("Collecting calibration validation logits.", flush=True)
     validation_logits, validation_labels = CollectValidation(
         model,
         validation_path,
         device,
         batch_size,
         max_rows=max_validation_rows,
+        stage="Calibration validation",
     )
     severity_labels = validation_labels["Severity"]
     severity_targets = np.stack(
@@ -381,6 +409,7 @@ def CalibrateAndExport(
         **validation_labels,
         "Severity": severity_targets,
     }
+    print("Fitting per-head probability calibration.", flush=True)
     temperatures = {
         name: FitTemperature(validation_logits[name], calibration_labels[name])
         for name in HeadNames
@@ -445,6 +474,7 @@ def CalibrateAndExport(
         "context_character_ids": {0: "batch", 1: "context_length"},
         **{name: {0: "batch"} for name in HeadNames},
     }
+    print("Exporting fp32 ONNX model.", flush=True)
     torch.onnx.export(
         export_model,
         tuple(sample_inputs[name] for name in input_names),
@@ -459,6 +489,7 @@ def CalibrateAndExport(
     cpu_session = InferenceSession(
         str(model_path), providers=["CPUExecutionProvider"]
     )
+    print("Checking PyTorch/ONNX parity.", flush=True)
     torch_outputs = export_model(
         *(sample_inputs[name] for name in input_names)
     )

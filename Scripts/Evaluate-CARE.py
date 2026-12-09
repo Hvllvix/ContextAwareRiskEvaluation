@@ -35,6 +35,15 @@ def ReadRows(path, batch_size):
                     yield rows
 
 
+def CountRows(path):
+    with pa.memory_map(str(path), "r") as source:
+        reader = ipc.open_file(source)
+        return sum(
+            reader.get_batch(index).num_rows
+            for index in range(reader.num_record_batches)
+        )
+
+
 def ExpectedCalibrationError(labels, probabilities, bin_count=15):
     labels = np.asarray(labels, dtype=np.float64)
     probabilities = np.asarray(probabilities, dtype=np.float64)
@@ -125,8 +134,13 @@ def SelectThreshold(labels, probabilities, objective, target):
     return max(qualifying) if objective == "recall" else min(qualifying)
 
 
-def ScoreArrow(model, path, batch_size):
+def ScoreArrow(model, path, batch_size, stage):
     scored = []
+    total_rows = CountRows(path)
+    progress_interval = max(1, (total_rows + 9) // 10)
+    next_progress = progress_interval
+    processed_rows = 0
+    print(f"{stage}: scoring {total_rows} rows.", flush=True)
     for rows in ReadRows(path, batch_size):
         predictions = model.ScoreBatch(
             [row["Text"] for row in rows],
@@ -148,6 +162,14 @@ def ScoreArrow(model, path, batch_size):
                     "Prediction": prediction,
                 }
             )
+        processed_rows += len(rows)
+        if processed_rows >= next_progress or processed_rows == total_rows:
+            print(
+                f"{stage}: {processed_rows}/{total_rows} rows "
+                f"({processed_rows / max(1, total_rows) * 100:.1f}%).",
+                flush=True,
+            )
+            next_progress = processed_rows + progress_interval
     return scored
 
 
@@ -505,11 +527,13 @@ def Main():
     sys.path.insert(0, str(Root / "Packages" / "Python"))
     from CARE import CARE
 
+    print("Loading CARE ONNX model.", flush=True)
     model = CARE.FromPretrained(args.model_root)
-    validation_rows = ScoreArrow(model, expected_data[0], args.batch_size)
-    test_rows = ScoreArrow(model, expected_data[1], args.batch_size)
-    hatecheck_rows = ScoreArrow(model, expected_data[2], args.batch_size)
-    adversarial_rows = ScoreArrow(model, expected_data[3], args.batch_size)
+    validation_rows = ScoreArrow(model, expected_data[0], args.batch_size, "Validation")
+    test_rows = ScoreArrow(model, expected_data[1], args.batch_size, "Test")
+    hatecheck_rows = ScoreArrow(model, expected_data[2], args.batch_size, "HateCheck")
+    adversarial_rows = ScoreArrow(model, expected_data[3], args.batch_size, "Adversarial")
+    print("Computing evaluation metrics and thresholds.", flush=True)
     thresholds = BuildThresholds(validation_rows)
     metrics = BuildHeadMetrics(test_rows, thresholds)
     metrics["Severity"] = SeverityMetrics(test_rows)
@@ -530,6 +554,7 @@ def Main():
             ]
         )
     )
+    print("Running latency benchmark.", flush=True)
     latency_benchmarks = BenchmarkLatency(model, next(ReadRows(expected_data[1], 64)))
     report = {
         "Status": "complete",
@@ -577,6 +602,7 @@ def Main():
             "Reason": "Requires a separately trained context-disabled model.",
         },
     }
+    print("Writing evaluation reports and figures.", flush=True)
     error_analysis = ErrorAnalysis(test_rows, review_threshold)
     args.output_root.mkdir(parents=True, exist_ok=True)
     (args.output_root / "Eval-Report.json").write_text(

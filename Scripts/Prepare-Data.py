@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import time
 import unicodedata
 import zipfile
 from collections import Counter
@@ -93,6 +94,7 @@ ShingleSize = 5
 ExactJaccardThreshold = 0.9
 LSHCandidateThreshold = 0.85
 BatchSize = 8192
+ProgressInterval = 10000
 
 OutputSchema = pa.schema(
     [
@@ -356,6 +358,22 @@ def SourceFiles():
     return sorted((RawRoot / "Civil-Comments").glob("*.parquet"))
 
 
+def ReportProgress(source, processed, started, complete=False):
+    if not complete and processed % ProgressInterval:
+        return
+    print(
+        json.dumps(
+            {
+                "Stage": source,
+                "ProcessedRecords": processed,
+                "ElapsedSeconds": round(time.perf_counter() - started, 1),
+                "Complete": complete,
+            }
+        ),
+        flush=True,
+    )
+
+
 def InspectSources():
     report = []
     for path in SourceFiles():
@@ -384,13 +402,11 @@ def InspectSources():
         member = next(name for name in archive.namelist() if name.endswith("cad_v1_1.tsv"))
         with archive.open(member) as file:
             cad = pd.read_csv(file, sep="\t", nrows=0)
-        with archive.open(member) as file:
-            cad_rows = max(0, sum(1 for _ in file) - 1)
         report.append(
             {
                 "Source": "CAD",
                 "File": member,
-                "Rows": cad_rows,
+                "Rows": "not counted (compressed TSV)",
                 "Columns": len(cad.columns),
                 "License": SourceLicenses["CAD"],
             }
@@ -410,12 +426,27 @@ def InspectSources():
 
 
 def ProcessCivil(connection, counts, rng, maximum_records):
+    started = time.perf_counter()
+    print("Processing Civil Comments.", flush=True)
     files = SourceFiles()
     if len(files) != 4:
         raise FileNotFoundError(f"expected four Civil Comments parquet files, found {len(files)}")
     total = 0
+    remaining_records = maximum_records
     schema = None
-    for path in files:
+    for file_index, path in enumerate(files):
+        remaining_files = len(files) - file_index
+        file_limit = (
+            None
+            if remaining_records is None
+            else math.ceil(remaining_records / remaining_files)
+        )
+        file_total = 0
+        print(
+            f"Processing Civil Comments file {path.name} "
+            f"(limit {file_limit if file_limit is not None else 'unlimited'}).",
+            flush=True,
+        )
         parquet = pq.ParquetFile(path)
         names = parquet.schema_arrow.names
         if schema is not None and names != schema:
@@ -426,8 +457,9 @@ def ProcessCivil(connection, counts, rng, maximum_records):
             raise ValueError(f"Civil Comments is missing columns: {sorted(missing)}")
         for batch in parquet.iter_batches(columns=CivilColumns, batch_size=BatchSize):
             for row in batch.to_pylist():
-                if maximum_records is not None and total >= maximum_records:
-                    return
+                if file_limit is not None and file_total >= file_limit:
+                    break
+                file_total += 1
                 total += 1
                 threat = NumberOrNone(row["threat"])
                 severe = NumberOrNone(row["severe_toxicity"])
@@ -466,13 +498,23 @@ def ProcessCivil(connection, counts, rng, maximum_records):
                     targeted=MaxNullable((threat, identity)),
                 )
                 InsertRecord(connection, record, rng.getrandbits(63), counts)
+                ReportProgress("Civil Comments", total, started)
             connection.commit()
+            if file_limit is not None and file_total >= file_limit:
+                break
         connection.commit()
+        if remaining_records is not None:
+            remaining_records -= file_total
+            if remaining_records <= 0:
+                break
+    ReportProgress("Civil Comments", total, started, complete=True)
 
 
 def ProcessMeasuringHateSpeech(
     connection, counts, rng, maximum_records, fairness_path
 ):
+    started = time.perf_counter()
+    print("Loading Measuring Hate Speech annotations.", flush=True)
     path = RawRoot / "Measuring-Hate-Speech" / "measuring-hate-speech.parquet"
     parquet = pq.ParquetFile(path)
     missing = set(MHSColumns) - set(parquet.schema_arrow.names)
@@ -481,6 +523,7 @@ def ProcessMeasuringHateSpeech(
     frame = pq.read_table(path, columns=list(MHSColumns)).to_pandas()
     fairness_rows = []
     total = 0
+    print("Processing Measuring Hate Speech comments.", flush=True)
     for comment_id, annotations in frame.groupby("comment_id", sort=False, dropna=True):
         if maximum_records is not None and total >= maximum_records:
             break
@@ -535,8 +578,10 @@ def ProcessMeasuringHateSpeech(
             )
         if total % 1000 == 0:
             connection.commit()
+        ReportProgress("Measuring Hate Speech", total, started)
     connection.commit()
     WriteArrow(fairness_path, FairnessSchema, fairness_rows)
+    ReportProgress("Measuring Hate Speech", total, started, complete=True)
 
 
 def MapCADPrimary(primary):
@@ -562,6 +607,8 @@ def MapCADPrimary(primary):
 
 
 def ProcessCAD(connection, counts, rng, maximum_records):
+    started = time.perf_counter()
+    print("Processing CAD.", flush=True)
     path = RawRoot / "CAD" / "data.zip"
     required = (
         "info_id",
@@ -575,7 +622,12 @@ def ProcessCAD(connection, counts, rng, maximum_records):
     with zipfile.ZipFile(path) as archive:
         member = next(name for name in archive.namelist() if name.endswith("cad_v1_1.tsv"))
         with archive.open(member) as file:
-            frame = pd.read_csv(file, sep="\t", usecols=list(required))
+            frame = pd.read_csv(
+                file,
+                sep="\t",
+                usecols=list(required),
+                nrows=maximum_records,
+            )
     missing = set(required) - set(frame.columns)
     if missing:
         raise ValueError(f"CAD is missing columns: {sorted(missing)}")
@@ -594,7 +646,7 @@ def ProcessCAD(connection, counts, rng, maximum_records):
     )
     history_text = {}
     history_harm = {}
-    for values in frame.to_dict(orient="records"):
+    for row_number, values in enumerate(frame.to_dict(orient="records"), start=1):
         text = TextOrNone(values["meta_text"])
         if text is None:
             InsertRecord(
@@ -603,6 +655,7 @@ def ProcessCAD(connection, counts, rng, maximum_records):
                 rng.getrandbits(63),
                 counts,
             )
+            ReportProgress("CAD", row_number, started)
             continue
         primary = TextOrNone(values["annotation_Primary"])
         mapped = MapCADPrimary(primary)
@@ -640,7 +693,9 @@ def ProcessCAD(connection, counts, rng, maximum_records):
         InsertRecord(connection, record, rng.getrandbits(63), counts)
         history_text.setdefault(thread, []).append(NormalizeText(text))
         history_harm.setdefault(thread, []).append(harm if harm is not None else 0.0)
+        ReportProgress("CAD", row_number, started)
     connection.commit()
+    ReportProgress("CAD", len(frame), started, complete=True)
 
 
 def ProcessHateCheck(output_path):
@@ -751,6 +806,9 @@ def OutputRow(row):
 
 
 def WriteArrow(path, schema, rows):
+    stage = f"Writing {path.name}"
+    started = time.perf_counter()
+    print(f"{stage}: {len(rows)} rows.", flush=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_name(path.name + ".part")
     options = ipc.IpcWriteOptions(compression="zstd")
@@ -759,12 +817,17 @@ def WriteArrow(path, schema, rows):
             for start in range(0, len(rows), 2048):
                 batch = pa.RecordBatch.from_pylist(rows[start : start + 2048], schema=schema)
                 writer.write_batch(batch)
+                ReportProgress(stage, min(start + len(batch), len(rows)), started)
             if not rows:
                 writer.write_batch(pa.RecordBatch.from_pylist([], schema=schema))
     os.replace(temporary_path, path)
+    ReportProgress(stage, len(rows), started, complete=True)
 
 
 def WriteSplit(connection, split_name, output_path):
+    stage = f"Writing {split_name} split"
+    started = time.perf_counter()
+    print(f"{stage}.", flush=True)
     query = """
         SELECT Text, ContextJson, Harm, CategoriesJson, Severity, Targeted,
                Escalation, EscalationMask, Source, GroupId, CommentId, TargetGroupsJson
@@ -786,9 +849,11 @@ def WriteSplit(connection, split_name, output_path):
                 records = [OutputRow(row) for row in source_rows]
                 writer.write_batch(pa.RecordBatch.from_pylist(records, schema=OutputSchema))
                 count += len(records)
+                ReportProgress(stage, count, started)
             if count == 0:
                 writer.write_batch(pa.RecordBatch.from_pylist([], schema=OutputSchema))
     os.replace(temporary_path, output_path)
+    ReportProgress(stage, count, started, complete=True)
     return count
 
 
@@ -983,7 +1048,7 @@ def Main():
         "--max-records-per-source",
         type=int,
         default=None,
-        help="Limit each training source for a smoke run; omit for full preprocessing.",
+        help="Limit records per training source; omit for full preprocessing.",
     )
     args = parser.parse_args()
     if args.max_records_per_source is not None and args.max_records_per_source <= 0:
@@ -992,7 +1057,7 @@ def Main():
     ValidateDownloads()
     args.output_root.mkdir(parents=True, exist_ok=True)
     args.maps_root.mkdir(parents=True, exist_ok=True)
-    print(InspectSources().to_string(index=False))
+    print(InspectSources().to_string(index=False), flush=True)
     counts = Counter()
     split_counts = {}
     hatecheck_count = 0
@@ -1014,18 +1079,22 @@ def Main():
                 args.output_root / "MHS-Fairness.arrow",
             )
             ProcessCAD(connection, counts, rng, args.max_records_per_source)
+            print("Assigning stratified splits.", flush=True)
             AssignSplits(connection)
             for split_name, filename in (
                 ("Train", "Train.arrow"),
                 ("Val", "Val.arrow"),
                 ("Test", "Test.arrow"),
             ):
+                print(f"Writing {split_name} split.", flush=True)
                 split_counts[split_name] = WriteSplit(
                     connection, split_name, args.output_root / filename
                 )
+            print("Writing adversarial evaluation split.", flush=True)
             adversarial_count = WriteAdversarial(
                 connection, args.output_root / "Adv-Test.arrow"
             )
+            print("Processing HateCheck evaluation data.", flush=True)
             hatecheck_count = ProcessHateCheck(args.output_root / "HateCheck.arrow")
         finally:
             connection.close()

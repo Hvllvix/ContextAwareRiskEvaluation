@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 Root = pathlib.Path(__file__).resolve().parents[1]
 RawRoot = Root / 'Data' / 'Raw'
 ManifestPath = RawRoot / 'Download-Manifest.json'
+ProgressIntervalBytes = 32 * 1024 * 1024
 
 Assets = [
     {
@@ -90,9 +91,19 @@ def NewHasher(Algorithm, Size):
 
 def HashFile(Path, Algorithm, Size):
     Hasher = NewHasher(Algorithm, Size)
+    Processed = 0
+    NextReport = ProgressIntervalBytes
+    print(f'Verifying {Path.name} ({Size / (1024 ** 2):.1f} MiB).', flush=True)
     with Path.open('rb') as File:
         while Chunk := File.read(1024 * 1024):
             Hasher.update(Chunk)
+            Processed += len(Chunk)
+            if Processed >= NextReport or Processed == Size:
+                print(
+                    f'Verification {Path.name}: {Processed / (1024 ** 2):.1f}/{Size / (1024 ** 2):.1f} MiB',
+                    flush=True
+                )
+                NextReport += ProgressIntervalBytes
     return Hasher.hexdigest()
 
 
@@ -103,9 +114,15 @@ def DownloadAsset(Asset):
         if HashFile(Target, Asset['HashAlgorithm'], Asset['Size']) == Asset['Hash']:
             return Target, 'verified existing'
 
+    print(
+        f'Downloading {Asset["Dataset"]}: {Target.relative_to(Root)} '
+        f'({Asset["Size"] / (1024 ** 2):.1f} MiB)',
+        flush=True
+    )
     Partial = Target.with_name(Target.name + '.part')
     Hasher = NewHasher(Asset['HashAlgorithm'], Asset['Size'])
     Downloaded = 0
+    NextReport = ProgressIntervalBytes
     try:
         Request = urllib.request.Request(
             Asset['URL'],
@@ -117,6 +134,12 @@ def DownloadAsset(Asset):
                     File.write(Chunk)
                     Hasher.update(Chunk)
                     Downloaded += len(Chunk)
+                    if Downloaded >= NextReport or Downloaded == Asset['Size']:
+                        print(
+                            f'Download {Target.name}: {Downloaded / (1024 ** 2):.1f}/{Asset["Size"] / (1024 ** 2):.1f} MiB',
+                            flush=True
+                        )
+                        NextReport += ProgressIntervalBytes
         if Downloaded != Asset['Size']:
             raise ValueError(f'{Asset["Dataset"]}: expected {Asset["Size"]} bytes, got {Downloaded}')
         if Hasher.hexdigest() != Asset['Hash']:
@@ -133,7 +156,7 @@ def Main():
     Results = []
     for Asset in Assets:
         Path, Status = DownloadAsset(Asset)
-        print(f'{Status}: {Asset["Dataset"]} -> {Path.relative_to(Root)}')
+        print(f'{Status}: {Asset["Dataset"]} -> {Path.relative_to(Root)}', flush=True)
         Results.append({
             'Dataset': Asset['Dataset'],
             'License': Asset['License'],
